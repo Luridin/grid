@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  Bell,
   Camera,
   CheckCircle2,
   ChevronLeft,
@@ -50,8 +51,11 @@ type FeedPayload = {
   posts?: FeedPost[];
 };
 
-const SWIPE_THRESHOLD_PX = 60;
-const INTERACTIVE_SELECTOR = "input, textarea, button, a, label, select";
+const SWIPE_DISTANCE_PX = 42;
+const SWIPE_FLICK_MIN_PX = 20;
+const SWIPE_FLICK_VELOCITY = 0.28; // px per ms
+const INPUT_SELECTOR = "input, textarea, select";
+const CLICKABLE_SELECTOR = "input, textarea, select, button, a, label";
 
 function formatRelativeTime(iso: string) {
   const diffMs = Date.now() - new Date(iso).getTime();
@@ -72,20 +76,19 @@ export default function FeedPage() {
   const [posts, setPosts] = useState<FeedPost[]>([]);
   const [currentIndex, setCurrentIndex] = useState(0);
 
-  // Swipe / drag state
-  const [dragX, setDragX] = useState(0);
-  const [isDragging, setIsDragging] = useState(false);
-  const [animatingOut, setAnimatingOut] = useState<"left" | "right" | null>(
-    null
-  );
-  const pointerStartRef = useRef<{
-    id: number;
-    x: number;
-    y: number;
-    time: number;
-    lockedHorizontal: boolean;
-    cancelled: boolean;
-  } | null>(null);
+  // Refs for zero-jank 60fps swipe animations across the entire screen
+  const screenRef = useRef<HTMLDivElement | null>(null);
+  const cardRef = useRef<HTMLDivElement | null>(null);
+  const backCardRef = useRef<HTMLDivElement | null>(null);
+  const animatingRef = useRef(false);
+
+  // Latest navigation bounds stored in a ref so native touch listeners stay fresh
+  const navRef = useRef({
+    canGoPrev: false,
+    canGoNext: false,
+    postsLength: 0,
+    composerOpen: false,
+  });
 
   const [composerOpen, setComposerOpen] = useState(false);
   const [caption, setCaption] = useState("");
@@ -121,128 +124,260 @@ export default function FeedPage() {
     void loadFeed();
   }, [loadFeed]);
 
-  // Max index is `posts.length` (the calm "You're all caught up" end card)
   const canGoPrev = currentIndex > 0;
   const canGoNext = posts.length > 0 && currentIndex < posts.length;
 
-  const goNext = useCallback(() => {
-    if (!canGoNext || animatingOut) return;
-    setAnimatingOut("right");
-    setDragX(0);
-    setTimeout(() => {
-      setCurrentIndex((i) => Math.min(i + 1, posts.length));
-      setAnimatingOut(null);
-    }, 170);
-  }, [canGoNext, animatingOut, posts.length]);
+  useEffect(() => {
+    navRef.current = {
+      canGoPrev,
+      canGoNext,
+      postsLength: posts.length,
+      composerOpen,
+    };
+  }, [canGoPrev, canGoNext, posts.length, composerOpen]);
 
-  const goPrev = useCallback(() => {
-    if (!canGoPrev || animatingOut) return;
-    setAnimatingOut("left");
-    setDragX(0);
-    setTimeout(() => {
-      setCurrentIndex((i) => Math.max(i - 1, 0));
-      setAnimatingOut(null);
-    }, 170);
-  }, [canGoPrev, animatingOut]);
+  const applyCardTransform = useCallback((dx: number, animated: boolean) => {
+    const card = cardRef.current;
+    const back = backCardRef.current;
+    if (card) {
+      card.style.transition = animated
+        ? "transform 240ms cubic-bezier(0.22, 1, 0.36, 1), opacity 240ms ease-out"
+        : "none";
+      const rotation = Math.max(-10, Math.min(10, dx * 0.032));
+      card.style.transform = `translate3d(${dx}px, 0, 0) rotate(${rotation}deg)`;
+      card.style.opacity = "1";
+    }
+    if (back) {
+      const progress = Math.min(1, Math.abs(dx) / 140);
+      back.style.transition = animated
+        ? "transform 240ms cubic-bezier(0.22, 1, 0.36, 1), opacity 240ms ease-out"
+        : "none";
+      back.style.transform = `scale(${0.95 + progress * 0.05}) translate3d(0, ${8 - progress * 8}px, 0)`;
+      back.style.opacity = `${0.55 + progress * 0.4}`;
+    }
+  }, []);
+
+  const commitTransition = useCallback((direction: "next" | "prev") => {
+    if (animatingRef.current) return;
+    const {
+      canGoNext: allowNext,
+      canGoPrev: allowPrev,
+      postsLength,
+    } = navRef.current;
+
+    if (direction === "next" && !allowNext) return;
+    if (direction === "prev" && !allowPrev) return;
+
+    animatingRef.current = true;
+    const card = cardRef.current;
+    const back = backCardRef.current;
+    // Right swipe -> next (flies right); Left swipe -> previous (flies left)
+    const exitX = direction === "next" ? 460 : -460;
+    const exitRot = direction === "next" ? 10 : -10;
+
+    if (card) {
+      card.style.transition =
+        "transform 200ms cubic-bezier(0.22, 1, 0.36, 1), opacity 180ms ease-out";
+      card.style.transform = `translate3d(${exitX}px, 0, 0) rotate(${exitRot}deg)`;
+      card.style.opacity = "0";
+    }
+    if (back) {
+      back.style.transition =
+        "transform 200ms cubic-bezier(0.22, 1, 0.36, 1), opacity 200ms ease-out";
+      back.style.transform = "scale(1) translate3d(0, 0, 0)";
+      back.style.opacity = "1";
+    }
+
+    window.setTimeout(() => {
+      setCurrentIndex((prev) =>
+        direction === "next"
+          ? Math.min(prev + 1, postsLength)
+          : Math.max(prev - 1, 0)
+      );
+
+      // Gently settle incoming card into place on next frame
+      requestAnimationFrame(() => {
+        const nextCard = cardRef.current;
+        const nextBack = backCardRef.current;
+        if (nextCard) {
+          const enterFromX = direction === "next" ? -18 : 18;
+          nextCard.style.transition = "none";
+          nextCard.style.transform = `translate3d(${enterFromX}px, 0, 0) scale(0.97)`;
+          nextCard.style.opacity = "0.75";
+          void nextCard.offsetWidth;
+          nextCard.style.transition =
+            "transform 220ms cubic-bezier(0.22, 1, 0.36, 1), opacity 200ms ease-out";
+          nextCard.style.transform = "translate3d(0, 0, 0) scale(1)";
+          nextCard.style.opacity = "1";
+        }
+        if (nextBack) {
+          nextBack.style.transition = "none";
+          nextBack.style.transform = "scale(0.95) translate3d(0, 8px, 0)";
+          nextBack.style.opacity = "0.55";
+        }
+        window.setTimeout(() => {
+          animatingRef.current = false;
+        }, 160);
+      });
+    }, 185);
+  }, []);
+
+  // Full-screen native touch + mouse swipe gesture handling (zero React re-renders during drag)
+  useEffect(() => {
+    const el = screenRef.current;
+    if (!el || loading || !authenticated) return;
+
+    let tracking = false;
+    let lockedAxis: "horizontal" | "vertical" | null = null;
+    let startX = 0;
+    let startY = 0;
+    let startTime = 0;
+    let lastDx = 0;
+
+    function startGesture(
+      x: number,
+      y: number,
+      target: EventTarget | null,
+      isMouse: boolean
+    ) {
+      if (animatingRef.current || navRef.current.composerOpen) return;
+      if (navRef.current.postsLength === 0) return;
+
+      const elem = target instanceof Element ? target : null;
+      if (elem && elem.closest(isMouse ? CLICKABLE_SELECTOR : INPUT_SELECTOR)) {
+        return;
+      }
+
+      tracking = true;
+      lockedAxis = null;
+      startX = x;
+      startY = y;
+      startTime = performance.now();
+      lastDx = 0;
+    }
+
+    function moveGesture(x: number, y: number, preventDefault?: () => void) {
+      if (!tracking) return;
+      const dx = x - startX;
+      const dy = y - startY;
+
+      if (!lockedAxis) {
+        const absX = Math.abs(dx);
+        const absY = Math.abs(dy);
+        if (absX < 7 && absY < 7) return;
+
+        if (absX >= absY * 1.05) {
+          lockedAxis = "horizontal";
+        } else {
+          lockedAxis = "vertical";
+          tracking = false;
+          return;
+        }
+      }
+
+      if (lockedAxis === "horizontal") {
+        preventDefault?.();
+        const { canGoNext: allowNext, canGoPrev: allowPrev } = navRef.current;
+        const resisting = (dx > 0 && !allowNext) || (dx < 0 && !allowPrev);
+        lastDx = dx;
+        applyCardTransform(resisting ? dx * 0.24 : dx, false);
+      }
+    }
+
+    function endGesture() {
+      if (!tracking) return;
+      const wasHorizontal = lockedAxis === "horizontal";
+      const dx = lastDx;
+      const elapsed = Math.max(1, performance.now() - startTime);
+      const velocity = Math.abs(dx) / elapsed;
+
+      tracking = false;
+      lockedAxis = null;
+      lastDx = 0;
+
+      if (!wasHorizontal) return;
+
+      const shouldCommit =
+        Math.abs(dx) >= SWIPE_DISTANCE_PX ||
+        (Math.abs(dx) >= SWIPE_FLICK_MIN_PX &&
+          velocity >= SWIPE_FLICK_VELOCITY);
+
+      const { canGoNext: allowNext, canGoPrev: allowPrev } = navRef.current;
+
+      if (shouldCommit && dx > 0 && allowNext) {
+        // Right swipe -> Next post
+        commitTransition("next");
+      } else if (shouldCommit && dx < 0 && allowPrev) {
+        // Left swipe -> Previous post
+        commitTransition("prev");
+      } else {
+        applyCardTransform(0, true);
+      }
+    }
+
+    const onTouchStart = (e: TouchEvent) => {
+      if (e.touches.length !== 1) return;
+      const t = e.touches[0];
+      startGesture(t.clientX, t.clientY, e.target, false);
+    };
+
+    const onTouchMove = (e: TouchEvent) => {
+      if (!tracking || e.touches.length !== 1) return;
+      const t = e.touches[0];
+      moveGesture(t.clientX, t.clientY, () => {
+        if (e.cancelable) e.preventDefault();
+      });
+    };
+
+    const onTouchEnd = () => endGesture();
+    const onTouchCancel = () => endGesture();
+
+    const onMouseDown = (e: MouseEvent) => {
+      if (e.button !== 0) return;
+      startGesture(e.clientX, e.clientY, e.target, true);
+    };
+    const onMouseMove = (e: MouseEvent) => {
+      if (!tracking) return;
+      moveGesture(e.clientX, e.clientY);
+    };
+    const onMouseUp = () => endGesture();
+
+    el.addEventListener("touchstart", onTouchStart, { passive: true });
+    el.addEventListener("touchmove", onTouchMove, { passive: false });
+    el.addEventListener("touchend", onTouchEnd, { passive: true });
+    el.addEventListener("touchcancel", onTouchCancel, { passive: true });
+    el.addEventListener("mousedown", onMouseDown);
+    window.addEventListener("mousemove", onMouseMove);
+    window.addEventListener("mouseup", onMouseUp);
+
+    return () => {
+      el.removeEventListener("touchstart", onTouchStart);
+      el.removeEventListener("touchmove", onTouchMove);
+      el.removeEventListener("touchend", onTouchEnd);
+      el.removeEventListener("touchcancel", onTouchCancel);
+      el.removeEventListener("mousedown", onMouseDown);
+      window.removeEventListener("mousemove", onMouseMove);
+      window.removeEventListener("mouseup", onMouseUp);
+    };
+  }, [authenticated, loading, applyCardTransform, commitTransition]);
 
   // Keyboard support for desktop testing (Right = next, Left = previous)
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
       if (composerOpen) return;
       const target = e.target as HTMLElement | null;
-      if (target && target.closest(INTERACTIVE_SELECTOR)) return;
+      if (target && target.closest(INPUT_SELECTOR)) return;
       if (e.key === "ArrowRight") {
         e.preventDefault();
-        goNext();
+        commitTransition("next");
       } else if (e.key === "ArrowLeft") {
         e.preventDefault();
-        goPrev();
+        commitTransition("prev");
       }
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [composerOpen, goNext, goPrev]);
-
-  function handlePointerDown(e: React.PointerEvent<HTMLDivElement>) {
-    if (animatingOut) return;
-    const target = e.target as HTMLElement | null;
-    if (target && target.closest(INTERACTIVE_SELECTOR)) return;
-    if (e.pointerType === "mouse" && e.button !== 0) return;
-
-    pointerStartRef.current = {
-      id: e.pointerId,
-      x: e.clientX,
-      y: e.clientY,
-      time: Date.now(),
-      lockedHorizontal: false,
-      cancelled: false,
-    };
-  }
-
-  function handlePointerMove(e: React.PointerEvent<HTMLDivElement>) {
-    const start = pointerStartRef.current;
-    if (!start || start.id !== e.pointerId || start.cancelled) return;
-
-    const dx = e.clientX - start.x;
-    const dy = e.clientY - start.y;
-
-    if (!start.lockedHorizontal) {
-      if (Math.abs(dy) > 12 && Math.abs(dy) > Math.abs(dx)) {
-        // User is scrolling comments vertically inside the card
-        start.cancelled = true;
-        return;
-      }
-      if (Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy)) {
-        start.lockedHorizontal = true;
-        setIsDragging(true);
-        try {
-          e.currentTarget.setPointerCapture(e.pointerId);
-        } catch {
-          // Ignore if capture is unsupported
-        }
-      } else {
-        return;
-      }
-    }
-
-    // Apply subtle resistance at deck boundaries
-    const hittingRightEdge = dx > 0 && !canGoNext;
-    const hittingLeftEdge = dx < 0 && !canGoPrev;
-    const resisted = hittingRightEdge || hittingLeftEdge ? dx * 0.22 : dx;
-    setDragX(resisted);
-  }
-
-  function finishPointerGesture(e: React.PointerEvent<HTMLDivElement>) {
-    const start = pointerStartRef.current;
-    if (!start || start.id !== e.pointerId) return;
-
-    const wasHorizontal = start.lockedHorizontal;
-    const rawDx = e.clientX - start.x;
-    const elapsed = Math.max(1, Date.now() - start.time);
-    const velocity = Math.abs(rawDx) / elapsed; // px per ms
-
-    pointerStartRef.current = null;
-    setIsDragging(false);
-
-    if (!wasHorizontal) {
-      setDragX(0);
-      return;
-    }
-
-    const passedThreshold =
-      Math.abs(rawDx) >= SWIPE_THRESHOLD_PX ||
-      (Math.abs(rawDx) >= 32 && velocity > 0.45);
-
-    if (passedThreshold && rawDx > 0 && canGoNext) {
-      // Right swipe -> Next post
-      goNext();
-    } else if (passedThreshold && rawDx < 0 && canGoPrev) {
-      // Left swipe -> Previous post
-      goPrev();
-    } else {
-      setDragX(0);
-    }
-  }
+  }, [composerOpen, commitTransition]);
 
   async function handlePublish(e: React.FormEvent) {
     e.preventDefault();
@@ -346,32 +481,52 @@ export default function FeedPage() {
   const isCaughtUpCard = posts.length > 0 && currentIndex >= posts.length;
   const activePost = !isCaughtUpCard ? posts[currentIndex] : null;
   const hasCardBehind = posts.length > 0 && currentIndex < posts.length;
-
-  const dragProgress = Math.min(1, Math.abs(dragX) / 140);
-  const cardTransform = animatingOut
-    ? `translateX(${animatingOut === "right" ? "115%" : "-115%"}) rotate(${animatingOut === "right" ? 7 : -7}deg)`
-    : `translateX(${dragX}px) rotate(${dragX * 0.03}deg)`;
+  const remainingUpdates = Math.max(0, posts.length - currentIndex);
 
   return (
-    <div className="flex flex-col min-h-[calc(100dvh-5.5rem)]">
-      <header className="sticky top-0 z-30 bg-background/90 backdrop-blur-md border-b border-border px-5 pt-safe pb-3 flex items-center justify-between">
+    <div
+      ref={screenRef}
+      className="flex flex-col min-h-[calc(100dvh-5.5rem)] overflow-x-hidden overscroll-x-none select-none"
+    >
+      <header className="sticky top-0 z-30 bg-background/90 backdrop-blur-md border-b border-border px-5 pt-safe pb-3 flex items-center justify-between gap-3">
         <div>
           <h1 className="text-lg font-semibold tracking-tight">Grid</h1>
           <p className="text-xs text-muted">
             Newest first · {circleId.replace("_", " ")}
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => setComposerOpen(true)}
-          className="inline-flex items-center gap-1.5 rounded-full bg-foreground text-background text-xs font-medium px-3.5 py-2 active:scale-95 transition"
-        >
-          <Plus className="w-3.5 h-3.5" />
-          Share
-        </button>
+
+        <div className="flex items-center gap-2">
+          {/* Update Notification Counter */}
+          <button
+            type="button"
+            onClick={() => void loadFeed()}
+            title="Tap to refresh updates"
+            className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1.5 text-xs font-medium transition ${
+              remainingUpdates > 0
+                ? "bg-accent-soft border-accent/30 text-accent"
+                : "bg-surface-muted border-border text-muted"
+            }`}
+          >
+            <Bell className="w-3.5 h-3.5" />
+            <span className="font-mono">{remainingUpdates}</span>
+            <span className="text-[11px]">
+              {remainingUpdates === 1 ? "update" : "updates"}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setComposerOpen(true)}
+            className="inline-flex items-center gap-1.5 rounded-full bg-foreground text-background text-xs font-medium px-3.5 py-2 active:scale-95 transition"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            Post
+          </button>
+        </div>
       </header>
 
-      <div className="flex-1 flex flex-col px-4 pt-3 pb-4 gap-3 overflow-x-hidden">
+      <div className="flex-1 flex flex-col px-4 pt-4 pb-4 gap-3">
         {feedError && (
           <p className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-xl p-3">
             {feedError}
@@ -384,83 +539,32 @@ export default function FeedPage() {
               Your private feed is quiet
             </p>
             <p className="text-xs text-muted leading-relaxed">
-              Share your first photo or workout check-in, or invite close
-              friends from the Circle tab.
+              Post your first photo or workout check-in, or invite close friends
+              from the Circle tab.
             </p>
           </div>
         ) : (
           <>
-            {/* Deck Progress Bar */}
-            <div className="flex items-center justify-between gap-3 px-1">
-              <div className="flex-1 flex items-center gap-1">
-                {posts.map((p, idx) => (
-                  <button
-                    key={p.id}
-                    type="button"
-                    aria-label={`Go to post ${idx + 1}`}
-                    onClick={() => setCurrentIndex(idx)}
-                    className={`h-1.5 rounded-full transition-all ${
-                      idx === currentIndex
-                        ? "flex-[2] bg-foreground"
-                        : idx < currentIndex
-                          ? "flex-1 bg-accent/55"
-                          : "flex-1 bg-border"
-                    }`}
-                  />
-                ))}
-              </div>
-              <span className="font-mono text-[11px] text-muted shrink-0">
-                {isCaughtUpCard
-                  ? "Done"
-                  : `${currentIndex + 1} / ${posts.length}`}
-              </span>
-            </div>
-
-            {/* Swipeable Card Stage */}
+            {/* Swipeable Card Stage (swiping works anywhere on the screen) */}
             <div className="relative flex-1 flex flex-col justify-center">
-              {/* Subtle stacked card underneath to signal a finite deck */}
               {hasCardBehind && (
                 <div
+                  ref={backCardRef}
                   aria-hidden="true"
-                  className="absolute inset-x-3 top-3 bottom-1 rounded-3xl bg-surface/80 border border-border pointer-events-none transition-transform duration-200"
                   style={{
-                    transform: `scale(${0.95 + dragProgress * 0.04}) translateY(${8 - dragProgress * 6}px)`,
-                    opacity: 0.65 + dragProgress * 0.25,
+                    transform: "scale(0.95) translate3d(0, 8px, 0)",
+                    opacity: 0.55,
                   }}
+                  className="absolute inset-x-3 top-3 bottom-1 rounded-3xl bg-surface/80 border border-border pointer-events-none will-change-transform"
                 />
               )}
 
-              {/* Active Card (or Caught-Up End Card) */}
               <div
-                onPointerDown={handlePointerDown}
-                onPointerMove={handlePointerMove}
-                onPointerUp={finishPointerGesture}
-                onPointerCancel={finishPointerGesture}
-                style={{
-                  transform: cardTransform,
-                  opacity: animatingOut ? 0 : 1,
-                  touchAction: "pan-y",
-                }}
-                className={`relative z-10 w-full select-none ${
-                  isDragging
-                    ? "cursor-grabbing transition-none"
-                    : "cursor-grab transition-all duration-200 ease-out"
-                }`}
+                ref={cardRef}
+                className="relative z-10 w-full cursor-grab active:cursor-grabbing will-change-transform"
               >
-                {/* Live swipe direction badge */}
-                {isDragging && dragX > 28 && canGoNext && (
-                  <div className="pointer-events-none absolute top-4 left-4 z-20 rounded-full bg-foreground/90 text-background text-[11px] font-medium px-3 py-1 shadow-sm">
-                    Next →
-                  </div>
-                )}
-                {isDragging && dragX < -28 && canGoPrev && (
-                  <div className="pointer-events-none absolute top-4 right-4 z-20 rounded-full bg-foreground/90 text-background text-[11px] font-medium px-3 py-1 shadow-sm">
-                    ← Previous
-                  </div>
-                )}
-
                 {isCaughtUpCard ? (
-                  <div className="bg-surface border border-border rounded-3xl min-h-[420px] p-7 flex flex-col items-center justify-center text-center space-y-4 shadow-[0_8px_30px_rgba(20,20,19,0.06)]">
+                  <div className="bg-surface border border-border rounded-3xl min-h-[430px] p-7 flex flex-col items-center justify-center text-center space-y-4 shadow-[0_8px_30px_rgba(20,20,19,0.06)]">
                     <div className="w-12 h-12 rounded-2xl bg-accent-soft text-accent flex items-center justify-center">
                       <CheckCircle2 className="w-6 h-6" />
                     </div>
@@ -487,7 +591,7 @@ export default function FeedPage() {
                   activePost && (
                     <article
                       key={activePost.id}
-                      className="bg-surface border border-border rounded-3xl overflow-hidden flex flex-col min-h-[420px] max-h-[calc(100dvh-235px)] shadow-[0_8px_30px_rgba(20,20,19,0.06)]"
+                      className="bg-surface border border-border rounded-3xl overflow-hidden flex flex-col min-h-[430px] max-h-[calc(100dvh-215px)] shadow-[0_8px_30px_rgba(20,20,19,0.06)]"
                     >
                       {/* Card Header */}
                       <div className="px-4 pt-4 pb-3 flex items-center justify-between border-b border-border/60 shrink-0">
@@ -632,7 +736,7 @@ export default function FeedPage() {
               <button
                 type="button"
                 disabled={!canGoPrev}
-                onClick={goPrev}
+                onClick={() => commitTransition("prev")}
                 className="inline-flex items-center gap-1 rounded-full border border-border bg-surface px-3 py-1.5 text-xs font-medium text-foreground disabled:opacity-35 active:scale-95 transition"
               >
                 <ChevronLeft className="w-3.5 h-3.5" />
@@ -646,7 +750,7 @@ export default function FeedPage() {
               <button
                 type="button"
                 disabled={!canGoNext}
-                onClick={goNext}
+                onClick={() => commitTransition("next")}
                 className="inline-flex items-center gap-1 rounded-full border border-border bg-surface px-3 py-1.5 text-xs font-medium text-foreground disabled:opacity-35 active:scale-95 transition"
               >
                 Next
@@ -661,10 +765,10 @@ export default function FeedPage() {
         <div className="fixed inset-0 z-50 bg-black/40 flex items-end justify-center">
           <form
             onSubmit={handlePublish}
-            className="w-full max-w-[430px] bg-surface rounded-t-3xl border-t border-border p-5 pb-safe space-y-4"
+            className="w-full max-w-[430px] bg-surface rounded-t-3xl border-t border-border p-5 pb-safe space-y-4 select-text"
           >
             <div className="flex items-center justify-between">
-              <h2 className="text-base font-semibold">Share with your circle</h2>
+              <h2 className="text-base font-semibold">Post to your circle</h2>
               <button
                 type="button"
                 onClick={() => setComposerOpen(false)}
@@ -745,7 +849,7 @@ export default function FeedPage() {
               className="w-full py-3 rounded-xl bg-foreground text-background text-sm font-medium inline-flex items-center justify-center gap-2 disabled:opacity-50 active:scale-[0.99] transition"
             >
               {publishing && <Loader2 className="w-4 h-4 animate-spin" />}
-              Publish
+              Post
             </button>
           </form>
         </div>
