@@ -3,7 +3,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Bell,
-  Camera,
   CheckCircle2,
   Loader2,
   Lock,
@@ -90,8 +89,6 @@ export default function FeedPage() {
 
   const [composerOpen, setComposerOpen] = useState(false);
   const [caption, setCaption] = useState("");
-  const [postKind, setPostKind] = useState<"photo" | "checkin">("checkin");
-  const [file, setFile] = useState<File | null>(null);
   const [publishing, setPublishing] = useState(false);
   const [publishError, setPublishError] = useState<string | null>(null);
   const [deletingPostId, setDeletingPostId] = useState<string | null>(null);
@@ -380,20 +377,17 @@ export default function FeedPage() {
   async function handlePublish(e: React.FormEvent) {
     e.preventDefault();
     setPublishError(null);
-    if (!caption.trim() && !file) {
-      setPublishError("Add a photo or a short note first.");
+    if (!caption.trim()) {
+      setPublishError("Write a short note first.");
       return;
     }
 
     setPublishing(true);
     try {
       const formData = new FormData();
-      formData.append("kind", postKind);
+      formData.append("kind", "checkin");
       formData.append("caption", caption.trim());
       formData.append("audience", "all_friends");
-      if (file) {
-        formData.append("file", file);
-      }
 
       const res = await fetch("/api/posts", {
         method: "POST",
@@ -408,7 +402,6 @@ export default function FeedPage() {
       }
 
       setCaption("");
-      setFile(null);
       setComposerOpen(false);
       setCurrentIndex(0);
       await loadFeed();
@@ -537,8 +530,8 @@ export default function FeedPage() {
               Your private feed is quiet
             </p>
             <p className="text-xs text-muted leading-relaxed">
-              Post your first photo or workout check-in, or invite close friends
-              from the Circle tab.
+              Post your first update or workout check-in, or invite close
+              friends from the Circle tab.
             </p>
           </div>
         ) : (
@@ -642,21 +635,6 @@ export default function FeedPage() {
                           </div>
                         )}
 
-                        {activePost.hasMedia && (
-                          <div className="overflow-hidden rounded-2xl border border-border bg-surface-muted">
-                            {/* eslint-disable-next-line @next/next/no-img-element */}
-                            <img
-                              src={`/api/media/${activePost.id}`}
-                              alt={
-                                activePost.caption ||
-                                `Shared by ${activePost.authorName}`
-                              }
-                              draggable={false}
-                              className="w-full max-h-[280px] object-cover"
-                            />
-                          </div>
-                        )}
-
                         {activePost.caption && (
                           <p className="text-sm leading-relaxed text-foreground whitespace-pre-wrap">
                             {activePost.caption}
@@ -750,51 +728,11 @@ export default function FeedPage() {
               </button>
             </div>
 
-            <div className="flex gap-2">
-              <button
-                type="button"
-                onClick={() => setPostKind("checkin")}
-                className={`flex-1 py-2 text-xs font-medium rounded-xl border transition ${
-                  postKind === "checkin"
-                    ? "bg-accent-soft border-accent text-accent"
-                    : "border-border text-muted"
-                }`}
-              >
-                Habit check-in
-              </button>
-              <button
-                type="button"
-                onClick={() => setPostKind("photo")}
-                className={`flex-1 py-2 text-xs font-medium rounded-xl border inline-flex items-center justify-center gap-1.5 transition ${
-                  postKind === "photo"
-                    ? "bg-accent-soft border-accent text-accent"
-                    : "border-border text-muted"
-                }`}
-              >
-                <Camera className="w-3.5 h-3.5" />
-                Photo moment
-              </button>
-            </div>
-
-            {postKind === "photo" && (
-              <label className="block border border-dashed border-border rounded-xl p-4 text-center text-xs text-muted cursor-pointer hover:bg-surface-muted/50">
-                {file
-                  ? `Selected: ${file.name} (${Math.round(file.size / 1024)} KB)`
-                  : "Tap to choose or capture a private photo (max 8 MB)"}
-                <input
-                  type="file"
-                  accept="image/*"
-                  onChange={(e) => setFile(e.target.files?.[0] ?? null)}
-                  className="sr-only"
-                />
-              </label>
-            )}
-
             <textarea
-              rows={3}
+              rows={4}
               value={caption}
               onChange={(e) => setCaption(e.target.value)}
-              placeholder="How did today's session or moment go?"
+              placeholder="How did today's session or day go?"
               className="w-full rounded-xl border border-border bg-background p-3 text-sm focus:outline-none focus:border-foreground resize-none"
             />
 
