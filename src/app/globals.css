@@ -1,6 +1,10 @@
 @import "tailwindcss";
 
+@custom-variant dark (&:where(.dark, .dark *));
+
 :root {
+  color-scheme: light;
+  --backdrop: #efece6;
   --background: #faf9f6;
   --surface: #ffffff;
   --surface-muted: #f3f1ec;
@@ -13,7 +17,23 @@
   --warn-soft: #fbf2e4;
 }
 
+html.dark {
+  color-scheme: dark;
+  --backdrop: #0b0b0a;
+  --background: #121211;
+  --surface: #1b1b19;
+  --surface-muted: #242421;
+  --foreground: #f4f2ec;
+  --muted: #9e9a90;
+  --border: #2e2e2a;
+  --accent: #3f9c78;
+  --accent-soft: #162c24;
+  --warn: #e09a46;
+  --warn-soft: #2e2315;
+}
+
 @theme inline {
+  --color-backdrop: var(--backdrop);
   --color-background: var(--background);
   --color-surface: var(--surface);
   --color-surface-muted: var(--surface-muted);
@@ -30,7 +50,7 @@
 
 html,
 body {
-  background: var(--background);
+  background: var(--backdrop);
   color: var(--foreground);
   font-family: var(--font-sans);
   -webkit-tap-highlight-color: transparent;

@@ -1,16 +1,24 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import {
   CreditCard,
   Download,
   Loader2,
   LogOut,
+  Monitor,
   Moon,
+  Sun,
   Trash2,
 } from "lucide-react";
 import { AuthGate } from "@/components/AuthGate";
+import {
+  applyTheme,
+  getStoredTheme,
+  setThemePreference,
+  type ThemePreference,
+} from "@/lib/theme";
 
 type AccountPayload = {
   authenticated: boolean;
@@ -27,8 +35,20 @@ type AccountPayload = {
   } | null;
 };
 
+const emptySubscribe = () => () => {};
+
 export default function AccountPage() {
   const router = useRouter();
+  const initialTheme = useSyncExternalStore(
+    emptySubscribe,
+    getStoredTheme,
+    (): ThemePreference => "light"
+  );
+  const [themeOverride, setThemeOverride] = useState<ThemePreference | null>(
+    null
+  );
+  const theme = themeOverride ?? initialTheme;
+
   const [loading, setLoading] = useState(true);
   const [authenticated, setAuthenticated] = useState(false);
   const [email, setEmail] = useState("");
@@ -70,6 +90,19 @@ export default function AccountPage() {
   useEffect(() => {
     void loadAccount();
   }, [loadAccount]);
+
+  useEffect(() => {
+    if (theme !== "system") return;
+    const mq = window.matchMedia("(prefers-color-scheme: dark)");
+    const onChange = () => applyTheme("system");
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, [theme]);
+
+  function handleThemeSelect(next: ThemePreference) {
+    setThemeOverride(next);
+    setThemePreference(next);
+  }
 
   async function savePreferences(next: {
     notificationsEnabled?: boolean;
@@ -154,6 +187,48 @@ export default function AccountPage() {
       </header>
 
       <div className="px-4 py-4 space-y-4">
+        {/* Appearance / Dark Mode */}
+        <section className="bg-surface border border-border rounded-2xl p-4 space-y-3">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              {theme === "dark" ? (
+                <Moon className="w-4 h-4 text-accent" />
+              ) : (
+                <Sun className="w-4 h-4 text-accent" />
+              )}
+              <h2 className="text-sm font-semibold">Appearance</h2>
+            </div>
+            <span className="text-[11px] text-muted capitalize">{theme}</span>
+          </div>
+
+          <div className="grid grid-cols-3 gap-1.5 p-1 rounded-xl bg-surface-muted border border-border">
+            {(
+              [
+                { id: "light", label: "Light", icon: Sun },
+                { id: "dark", label: "Dark", icon: Moon },
+                { id: "system", label: "System", icon: Monitor },
+              ] as const
+            ).map(({ id, label, icon: Icon }) => {
+              const active = theme === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => handleThemeSelect(id)}
+                  className={`py-2 rounded-lg text-xs font-medium inline-flex items-center justify-center gap-1.5 transition ${
+                    active
+                      ? "bg-surface text-foreground shadow-xs"
+                      : "text-muted hover:text-foreground"
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5" />
+                  {label}
+                </button>
+              );
+            })}
+          </div>
+        </section>
+
         {/* Trial & Subscription State */}
         <section className="bg-surface border border-border rounded-2xl p-4 space-y-3">
           <div className="flex items-center justify-between">
@@ -269,7 +344,7 @@ export default function AccountPage() {
               type="button"
               disabled={deleting}
               onClick={() => void handleDeleteAccount()}
-              className="w-full py-2.5 px-3 rounded-xl border border-red-200 bg-red-50/60 text-red-700 text-xs font-medium inline-flex items-center justify-center gap-2 hover:bg-red-50 disabled:opacity-50 transition"
+              className="w-full py-2.5 px-3 rounded-xl border border-red-200 bg-red-50/60 text-red-700 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-300 dark:hover:bg-red-950/70 text-xs font-medium inline-flex items-center justify-center gap-2 hover:bg-red-50 disabled:opacity-50 transition"
             >
               {deleting ? (
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />

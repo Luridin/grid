@@ -30,10 +30,15 @@ export const viewport: Viewport = {
   themeColor: "#FAF9F6",
 };
 
+const THEME_INIT_SCRIPT = `(function(){try{var t=localStorage.getItem('grid-theme');var d=t==='dark'||(t==='system'&&window.matchMedia('(prefers-color-scheme: dark)').matches);if(d){document.documentElement.classList.add('dark');var m=document.querySelector('meta[name="theme-color"]');if(m)m.setAttribute('content','#121211');}}catch(e){}})();`;
+
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="en" className="h-full antialiased">
-      <body className="min-h-dvh bg-[#EFECE6] text-foreground flex justify-center">
+    <html lang="en" className="h-full antialiased" suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
+      </head>
+      <body className="min-h-dvh bg-backdrop text-foreground flex justify-center">
         <MobileShell>{children}</MobileShell>
       </body>
     </html>
