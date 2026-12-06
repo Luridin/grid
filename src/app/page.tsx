@@ -5,8 +5,6 @@ import {
   Bell,
   Camera,
   CheckCircle2,
-  ChevronLeft,
-  ChevronRight,
   Loader2,
   Lock,
   MessageCircle,
@@ -591,7 +589,7 @@ export default function FeedPage() {
                   activePost && (
                     <article
                       key={activePost.id}
-                      className="bg-surface border border-border rounded-3xl overflow-hidden flex flex-col min-h-[430px] max-h-[calc(100dvh-215px)] shadow-[0_8px_30px_rgba(20,20,19,0.06)]"
+                      className="bg-surface border border-border rounded-3xl overflow-hidden flex flex-col min-h-[430px] max-h-[calc(100dvh-175px)] shadow-[0_8px_30px_rgba(20,20,19,0.06)]"
                     >
                       {/* Card Header */}
                       <div className="px-4 pt-4 pb-3 flex items-center justify-between border-b border-border/60 shrink-0">
@@ -729,33 +727,6 @@ export default function FeedPage() {
                   )
                 )}
               </div>
-            </div>
-
-            {/* Bottom Swipe Controls & Hint */}
-            <div className="flex items-center justify-between pt-1 px-1">
-              <button
-                type="button"
-                disabled={!canGoPrev}
-                onClick={() => commitTransition("prev")}
-                className="inline-flex items-center gap-1 rounded-full border border-border bg-surface px-3 py-1.5 text-xs font-medium text-foreground disabled:opacity-35 active:scale-95 transition"
-              >
-                <ChevronLeft className="w-3.5 h-3.5" />
-                Prev
-              </button>
-
-              <p className="text-[11px] text-muted text-center">
-                Swipe right for next · left for prev
-              </p>
-
-              <button
-                type="button"
-                disabled={!canGoNext}
-                onClick={() => commitTransition("next")}
-                className="inline-flex items-center gap-1 rounded-full border border-border bg-surface px-3 py-1.5 text-xs font-medium text-foreground disabled:opacity-35 active:scale-95 transition"
-              >
-                Next
-                <ChevronRight className="w-3.5 h-3.5" />
-              </button>
             </div>
           </>
         )}
