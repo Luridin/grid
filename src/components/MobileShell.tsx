@@ -7,8 +7,8 @@ import { CalendarCheck2, Clock, Grid2x2, UserRound, Users } from "lucide-react";
 
 const NAV_ITEMS = [
   { href: "/", label: "Feed", icon: Grid2x2 },
-  { href: "/today", label: "Today", icon: CalendarCheck2 },
   { href: "/circle", label: "Circle", icon: Users },
+  { href: "/today", label: "Today", icon: CalendarCheck2 },
   { href: "/timeline", label: "Timeline", icon: Clock },
   { href: "/account", label: "Account", icon: UserRound },
 ] as const;

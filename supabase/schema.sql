@@ -99,16 +99,23 @@ CREATE TABLE IF NOT EXISTS public.commitments (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id uuid NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
   activity_type text NOT NULL
-    CHECK (activity_type IN ('resistance_training', 'meditation', 'sunlight', 'water')),
+    CHECK (activity_type IN ('resistance_training', 'sunlight', 'water', 'step_counter', 'meditation', 'custom')),
+  title text NOT NULL DEFAULT 'Resistance Training',
+  tracking_method text NOT NULL DEFAULT 'checkbox'
+    CHECK (tracking_method IN ('checkbox', 'duration', 'quantity', 'counter')),
   -- ISO/JS weekday integers 0 (Sun) .. 6 (Sat)
   scheduled_days smallint[] NOT NULL DEFAULT ARRAY[1, 3, 5]::smallint[],
   daily_target numeric,
   target_unit text,
+  step_increment numeric NOT NULL DEFAULT 1,
   active boolean NOT NULL DEFAULT true,
   created_at timestamptz NOT NULL DEFAULT now(),
-  updated_at timestamptz NOT NULL DEFAULT now(),
-  CONSTRAINT commitments_unique_user_activity UNIQUE (user_id, activity_type)
+  updated_at timestamptz NOT NULL DEFAULT now()
 );
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_commitments_unique_active_preset
+  ON public.commitments (user_id, activity_type)
+  WHERE active = true AND activity_type <> 'custom';
 
 CREATE TABLE IF NOT EXISTS public.activity_logs (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -116,7 +123,7 @@ CREATE TABLE IF NOT EXISTS public.activity_logs (
   commitment_id uuid NOT NULL REFERENCES public.commitments(id) ON DELETE CASCADE,
   local_date date NOT NULL,
   status text NOT NULL
-    CHECK (status IN ('completed', 'rescheduled', 'missed', 'recovered')),
+    CHECK (status IN ('in_progress', 'completed', 'rescheduled', 'missed', 'recovered')),
   -- Preserves original missed record even if recovered later
   originally_missed boolean NOT NULL DEFAULT false,
   duration_minutes integer CHECK (duration_minutes IS NULL OR duration_minutes > 0),

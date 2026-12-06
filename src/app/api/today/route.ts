@@ -1,5 +1,12 @@
 import { NextResponse } from "next/server";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
+import { defaultTitleForType } from "@/lib/activities";
+import {
+  computeOverallDailyCounter,
+  shiftIsoDate,
+  type ActivityLogRecord,
+  type CommitmentRecord,
+} from "@/lib/habit-metrics";
 
 export async function GET(request: Request) {
   const supabase = await createServerSupabaseClient();
@@ -15,40 +22,79 @@ export async function GET(request: Request) {
   const localDate =
     searchParams.get("date") || new Date().toISOString().slice(0, 10);
 
-  // Ensure a resistance_training commitment exists for pilot users
-  let { data: commitment } = await supabase
+  let { data: commitments } = await supabase
     .from("commitments")
-    .select("id, activity_type, scheduled_days, active")
+    .select("*")
     .eq("user_id", user.id)
-    .eq("activity_type", "resistance_training")
-    .maybeSingle();
+    .eq("active", true)
+    .order("created_at", { ascending: true });
 
-  if (!commitment) {
-    const { data: created } = await supabase
+  // Seed default Resistance Training only if user has zero commitments at all
+  if (!commitments || commitments.length === 0) {
+    const { count: anyCount } = await supabase
       .from("commitments")
-      .insert({
-        user_id: user.id,
-        activity_type: "resistance_training",
-        scheduled_days: [1, 3, 5],
-        active: true,
-      })
-      .select("id, activity_type, scheduled_days, active")
-      .single();
-    commitment = created;
+      .select("id", { count: "exact", head: true })
+      .eq("user_id", user.id);
+
+    if ((anyCount ?? 0) === 0) {
+      const { data: created } = await supabase
+        .from("commitments")
+        .insert({
+          user_id: user.id,
+          activity_type: "resistance_training",
+          scheduled_days: [1, 3, 5],
+          daily_target: 45,
+          target_unit: "min",
+          active: true,
+        })
+        .select("*")
+        .single();
+      commitments = created ? [created] : [];
+    } else {
+      commitments = [];
+    }
   }
 
+  const normalizedCommitments: CommitmentRecord[] = (commitments ?? []).map(
+    (c) => {
+      const rec = c as CommitmentRecord;
+      return {
+        ...rec,
+        title: rec.title || defaultTitleForType(rec.activity_type),
+        tracking_method:
+          rec.tracking_method ||
+          (rec.activity_type === "water"
+            ? "quantity"
+            : rec.activity_type === "step_counter"
+              ? "counter"
+              : "duration"),
+        daily_target:
+          rec.daily_target !== null && rec.daily_target !== undefined
+            ? Number(rec.daily_target)
+            : null,
+        step_increment:
+          rec.step_increment !== null && rec.step_increment !== undefined
+            ? Number(rec.step_increment)
+            : rec.activity_type === "water"
+              ? 250
+              : rec.activity_type === "step_counter"
+                ? 500
+                : 1,
+      };
+    }
+  );
+
+  const windowStart = shiftIsoDate(localDate, -60);
+
   const [{ data: logs }, { data: nudgeRows }] = await Promise.all([
-    commitment
-      ? supabase
-          .from("activity_logs")
-          .select(
-            "id, local_date, status, originally_missed, duration_minutes, notes, updated_at"
-          )
-          .eq("user_id", user.id)
-          .eq("commitment_id", commitment.id)
-          .order("local_date", { ascending: false })
-          .limit(14)
-      : Promise.resolve({ data: [] }),
+    supabase
+      .from("activity_logs")
+      .select(
+        "id, commitment_id, local_date, status, originally_missed, duration_minutes, amount, notes, updated_at"
+      )
+      .eq("user_id", user.id)
+      .gte("local_date", windowStart)
+      .order("local_date", { ascending: false }),
     supabase
       .from("nudge_permissions")
       .select(
@@ -68,8 +114,23 @@ export async function GET(request: Request) {
       .is("revoked_at", null),
   ]);
 
-  const todayLog =
-    (logs ?? []).find((l) => l.local_date === localDate) ?? null;
+  const normalizedLogs: ActivityLogRecord[] = (logs ?? []).map((l) => ({
+    ...l,
+    amount: l.amount !== null && l.amount !== undefined ? Number(l.amount) : null,
+  }));
+
+  const todayLogsByCommitment: Record<string, ActivityLogRecord> = {};
+  for (const log of normalizedLogs) {
+    if (log.local_date === localDate) {
+      todayLogsByCommitment[log.commitment_id] = log;
+    }
+  }
+
+  const dailyCounter = computeOverallDailyCounter(
+    normalizedCommitments,
+    normalizedLogs,
+    localDate
+  );
 
   const optedInFriends = (nudgeRows ?? [])
     .map((row) => {
@@ -86,9 +147,10 @@ export async function GET(request: Request) {
   return NextResponse.json(
     {
       authenticated: true,
-      commitment,
-      todayLog,
-      recentLogs: logs ?? [],
+      localDate,
+      commitments: normalizedCommitments,
+      todayLogsByCommitment,
+      dailyCounter,
       optedInFriends,
     },
     { headers: { "Cache-Control": "no-store, private" } }
