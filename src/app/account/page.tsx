@@ -1,0 +1,286 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useState } from "react";
+import {
+  CreditCard,
+  Download,
+  Loader2,
+  LogOut,
+  Moon,
+  Trash2,
+} from "lucide-react";
+import { AuthGate } from "@/components/AuthGate";
+
+type AccountPayload = {
+  authenticated: boolean;
+  email?: string;
+  profile?: {
+    display_name: string;
+    handle: string;
+    circle_id: string;
+    trial_ends_at: string;
+    subscription_status: string;
+    notifications_enabled: boolean;
+    quiet_hours_start: string;
+    quiet_hours_end: string;
+  } | null;
+};
+
+export default function AccountPage() {
+  const router = useRouter();
+  const [loading, setLoading] = useState(true);
+  const [authenticated, setAuthenticated] = useState(false);
+  const [email, setEmail] = useState("");
+  const [displayName, setDisplayName] = useState("");
+  const [handle, setHandle] = useState("");
+  const [trialEndsAt, setTrialEndsAt] = useState<string | null>(null);
+  const [subscriptionStatus, setSubscriptionStatus] = useState("trial");
+  const [quietStart, setQuietStart] = useState("22:00");
+  const [quietEnd, setQuietEnd] = useState("07:00");
+  const [notificationsOn, setNotificationsOn] = useState(true);
+  const [savedNotice, setSavedNotice] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState(false);
+
+  const loadAccount = useCallback(async () => {
+    try {
+      const res = await fetch("/api/account", { cache: "no-store" });
+      const data = (await res.json()) as AccountPayload;
+      if (!data.authenticated) {
+        setAuthenticated(false);
+        setLoading(false);
+        return;
+      }
+      setAuthenticated(true);
+      setEmail(data.email ?? "");
+      if (data.profile) {
+        setDisplayName(data.profile.display_name);
+        setHandle(data.profile.handle);
+        setTrialEndsAt(data.profile.trial_ends_at);
+        setSubscriptionStatus(data.profile.subscription_status);
+        setNotificationsOn(data.profile.notifications_enabled);
+        setQuietStart((data.profile.quiet_hours_start ?? "22:00").slice(0, 5));
+        setQuietEnd((data.profile.quiet_hours_end ?? "07:00").slice(0, 5));
+      }
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadAccount();
+  }, [loadAccount]);
+
+  async function savePreferences(next: {
+    notificationsEnabled?: boolean;
+    quietHoursStart?: string;
+    quietHoursEnd?: string;
+  }) {
+    setSavedNotice(null);
+    const res = await fetch("/api/account", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(next),
+    });
+    if (res.ok) {
+      setSavedNotice("Saved");
+      setTimeout(() => setSavedNotice(null), 1500);
+    }
+  }
+
+  async function handleLogout() {
+    await fetch("/api/auth/logout", { method: "POST" });
+    setAuthenticated(false);
+    router.refresh();
+  }
+
+  async function handleDeleteAccount() {
+    const confirmed = window.confirm(
+      "Permanently delete your Grid account, posts, habit logs, and all private media? This cannot be undone."
+    );
+    if (!confirmed) return;
+
+    setDeleting(true);
+    const res = await fetch("/api/account", { method: "DELETE" });
+    if (res.ok) {
+      setAuthenticated(false);
+      router.push("/");
+      router.refresh();
+    } else {
+      setDeleting(false);
+    }
+  }
+
+  if (loading) {
+    return (
+      <div className="flex-1 flex items-center justify-center py-20 text-xs text-muted gap-2">
+        <Loader2 className="w-4 h-4 animate-spin text-accent" />
+        Loading account...
+      </div>
+    );
+  }
+
+  if (!authenticated) {
+    return <AuthGate />;
+  }
+
+  const formattedTrialEnd = trialEndsAt
+    ? new Intl.DateTimeFormat("en-IN", {
+        day: "numeric",
+        month: "long",
+        year: "numeric",
+      }).format(new Date(trialEndsAt))
+    : "—";
+
+  return (
+    <div className="flex flex-col">
+      <header className="sticky top-0 z-30 bg-background/90 backdrop-blur-md border-b border-border px-5 pt-safe pb-3 flex items-center justify-between">
+        <div>
+          <h1 className="text-lg font-semibold tracking-tight">
+            {displayName || "Account"}
+          </h1>
+          <p className="text-xs text-muted">
+            @{handle} · {email}
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => void handleLogout()}
+          className="inline-flex items-center gap-1 text-xs text-muted hover:text-foreground px-2.5 py-1.5 rounded-lg border border-border bg-surface"
+        >
+          <LogOut className="w-3.5 h-3.5" />
+          Sign out
+        </button>
+      </header>
+
+      <div className="px-4 py-4 space-y-4">
+        {/* Trial & Subscription State */}
+        <section className="bg-surface border border-border rounded-2xl p-4 space-y-3">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <CreditCard className="w-4 h-4 text-accent" />
+              <h2 className="text-sm font-semibold">Membership</h2>
+            </div>
+            <span className="text-[11px] font-medium px-2.5 py-0.5 rounded-full bg-accent-soft text-accent capitalize">
+              {subscriptionStatus === "trial"
+                ? "1-Month Trial"
+                : subscriptionStatus}
+            </span>
+          </div>
+
+          <p className="text-xs text-muted leading-relaxed">
+            Trial ends on{" "}
+            <strong className="text-foreground">{formattedTrialEnd}</strong>.
+            Choose your own subscription before expiry—no ads, ever.
+          </p>
+
+          <div className="grid grid-cols-2 gap-2">
+            <div className="rounded-xl border border-border bg-background p-3">
+              <p className="text-[11px] text-muted">Monthly</p>
+              <p className="text-base font-semibold font-mono mt-0.5">₹199</p>
+              <p className="text-[11px] text-muted">per month</p>
+            </div>
+            <div className="rounded-xl border border-accent/40 bg-accent-soft/40 p-3">
+              <p className="text-[11px] text-accent font-medium">Annual</p>
+              <p className="text-base font-semibold font-mono mt-0.5">₹2,199</p>
+              <p className="text-[11px] text-muted">per year</p>
+            </div>
+          </div>
+        </section>
+
+        {/* Quiet Hours & Notification Controls */}
+        <section className="bg-surface border border-border rounded-2xl p-4 space-y-3">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <Moon className="w-4 h-4 text-muted" />
+              <h2 className="text-sm font-semibold">
+                Reminders &amp; quiet hours
+              </h2>
+              {savedNotice && (
+                <span className="text-[11px] text-accent">{savedNotice}</span>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                const next = !notificationsOn;
+                setNotificationsOn(next);
+                void savePreferences({ notificationsEnabled: next });
+              }}
+              className={`text-[11px] font-medium px-2.5 py-1 rounded-full border ${
+                notificationsOn
+                  ? "bg-accent-soft border-accent text-accent"
+                  : "bg-surface-muted border-border text-muted"
+              }`}
+            >
+              {notificationsOn ? "Enabled" : "Paused"}
+            </button>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2">
+            <label className="bg-surface-muted rounded-xl p-2.5 text-xs space-y-1">
+              <span className="text-muted block">Quiet from</span>
+              <input
+                type="time"
+                value={quietStart}
+                onChange={(e) => {
+                  setQuietStart(e.target.value);
+                  void savePreferences({ quietHoursStart: e.target.value });
+                }}
+                className="bg-transparent font-mono text-sm text-foreground w-full focus:outline-none"
+              />
+            </label>
+            <label className="bg-surface-muted rounded-xl p-2.5 text-xs space-y-1">
+              <span className="text-muted block">Until</span>
+              <input
+                type="time"
+                value={quietEnd}
+                onChange={(e) => {
+                  setQuietEnd(e.target.value);
+                  void savePreferences({ quietHoursEnd: e.target.value });
+                }}
+                className="bg-transparent font-mono text-sm text-foreground w-full focus:outline-none"
+              />
+            </label>
+          </div>
+        </section>
+
+        {/* Always-accessible Account Data Controls */}
+        <section className="bg-surface border border-border rounded-2xl p-4 space-y-3">
+          <div>
+            <h2 className="text-sm font-semibold">Your data</h2>
+            <p className="text-xs text-muted mt-0.5">
+              Export and deletion controls remain accessible even if a trial or
+              subscription expires.
+            </p>
+          </div>
+
+          <div className="space-y-2">
+            <a
+              href="/api/account/export"
+              download="grid-account-export.json"
+              className="w-full py-2.5 px-3 rounded-xl border border-border bg-background text-xs font-medium inline-flex items-center justify-center gap-2 hover:bg-surface-muted transition"
+            >
+              <Download className="w-3.5 h-3.5" />
+              Export my data (JSON)
+            </a>
+
+            <button
+              type="button"
+              disabled={deleting}
+              onClick={() => void handleDeleteAccount()}
+              className="w-full py-2.5 px-3 rounded-xl border border-red-200 bg-red-50/60 text-red-700 text-xs font-medium inline-flex items-center justify-center gap-2 hover:bg-red-50 disabled:opacity-50 transition"
+            >
+              {deleting ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Trash2 className="w-3.5 h-3.5" />
+              )}
+              Delete account &amp; all private media
+            </button>
+          </div>
+        </section>
+      </div>
+    </div>
+  );
+}
