@@ -3,12 +3,13 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Suspense } from "react";
-import { CalendarCheck2, Grid2x2, UserRound, Users } from "lucide-react";
+import { CalendarCheck2, Clock, Grid2x2, UserRound, Users } from "lucide-react";
 
 const NAV_ITEMS = [
   { href: "/", label: "Feed", icon: Grid2x2 },
   { href: "/today", label: "Today", icon: CalendarCheck2 },
   { href: "/circle", label: "Circle", icon: Users },
+  { href: "/timeline", label: "Timeline", icon: Clock },
   { href: "/account", label: "Account", icon: UserRound },
 ] as const;
 
@@ -29,9 +30,9 @@ function MobileShellContent({ children }: { children: React.ReactNode }) {
       {!hideNav && (
         <nav
           aria-label="Primary navigation"
-          className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-[430px] bg-surface/95 backdrop-blur-md border-t border-border pb-safe pt-2 px-4 z-40"
+          className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-[430px] bg-surface/95 backdrop-blur-md border-t border-border pb-safe pt-2 px-2 z-40"
         >
-          <ul className="grid grid-cols-4 gap-1">
+          <ul className="grid grid-cols-5 gap-0.5">
             {NAV_ITEMS.map(({ href, label, icon: Icon }) => {
               const active =
                 href === "/" ? pathname === "/" : pathname.startsWith(href);
