@@ -70,6 +70,8 @@ export default function FeedPage() {
   const [file, setFile] = useState<File | null>(null);
   const [publishing, setPublishing] = useState(false);
   const [publishError, setPublishError] = useState<string | null>(null);
+  const [deletingPostId, setDeletingPostId] = useState<string | null>(null);
+  const [feedError, setFeedError] = useState<string | null>(null);
   const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
 
   const loadFeed = useCallback(async () => {
@@ -136,9 +138,25 @@ export default function FeedPage() {
   }
 
   async function handleDeletePost(postId: string) {
-    const res = await fetch(`/api/posts/${postId}`, { method: "DELETE" });
-    if (res.ok) {
-      setPosts((prev) => prev.filter((p) => p.id !== postId));
+    const confirmed = window.confirm(
+      "Delete this post? It will be removed from the feed and its private media link will stop working."
+    );
+    if (!confirmed) return;
+
+    setFeedError(null);
+    setDeletingPostId(postId);
+    try {
+      const res = await fetch(`/api/posts/${postId}`, { method: "DELETE" });
+      if (res.ok) {
+        setPosts((prev) => prev.filter((p) => p.id !== postId));
+      } else {
+        const data = (await res.json().catch(() => ({}))) as { error?: string };
+        setFeedError(data.error || "Could not delete post. Please try again.");
+      }
+    } catch {
+      setFeedError("Network error while deleting post.");
+    } finally {
+      setDeletingPostId(null);
     }
   }
 
@@ -193,6 +211,11 @@ export default function FeedPage() {
       </header>
 
       <div className="px-4 py-4 space-y-4">
+        {feedError && (
+          <p className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-xl p-3">
+            {feedError}
+          </p>
+        )}
         {posts.length === 0 ? (
           <div className="bg-surface border border-border rounded-2xl p-6 text-center space-y-2">
             <p className="text-sm font-medium">Your private feed is quiet</p>
@@ -229,12 +252,17 @@ export default function FeedPage() {
                   {post.isMine && (
                     <button
                       type="button"
-                      onClick={() => handleDeletePost(post.id)}
+                      disabled={deletingPostId === post.id}
+                      onClick={() => void handleDeletePost(post.id)}
                       aria-label="Delete post"
                       title="Delete post and revoke media access"
-                      className="p-1 text-muted hover:text-red-600 rounded-lg transition"
+                      className="p-1 text-muted hover:text-red-600 disabled:opacity-40 rounded-lg transition"
                     >
-                      <Trash2 className="w-3.5 h-3.5" />
+                      {deletingPostId === post.id ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Trash2 className="w-3.5 h-3.5" />
+                      )}
                     </button>
                   )}
                 </div>

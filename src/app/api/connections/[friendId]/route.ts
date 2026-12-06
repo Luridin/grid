@@ -26,6 +26,17 @@ export async function PATCH(
   const [userA, userB] = orderedPair(user.id, friendId);
   const now = new Date().toISOString();
 
+  // Revoke nudge permissions BEFORE blocking while `are_connected` is still true
+  await supabase
+    .from("nudge_permissions")
+    .update({
+      allow_missed_checkin_nudge: false,
+      revoked_at: now,
+      updated_at: now,
+    })
+    .eq("member_id", user.id)
+    .eq("friend_id", friendId);
+
   const { error } = await supabase
     .from("connections")
     .update({
@@ -39,16 +50,6 @@ export async function PATCH(
   if (error) {
     return NextResponse.json({ error: error.message }, { status: 500 });
   }
-
-  await supabase
-    .from("nudge_permissions")
-    .update({
-      allow_missed_checkin_nudge: false,
-      revoked_at: now,
-      updated_at: now,
-    })
-    .eq("member_id", user.id)
-    .eq("friend_id", friendId);
 
   return NextResponse.json({ ok: true });
 }
