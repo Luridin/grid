@@ -8,6 +8,8 @@ import {
   Flame,
   Loader2,
   Lock,
+  ShieldCheck,
+  Sparkles,
   TrendingUp,
 } from "lucide-react";
 import { ActivityIcon } from "@/components/ActivityFormModal";
@@ -17,21 +19,27 @@ type HeatmapCell = {
   dow: number;
   dueCount: number;
   completedCount: number;
-  ratio: number;
-  status: "complete" | "partial" | "missed" | "rest" | "pending";
+  xpEarned: number;
+  status:
+    | "COMPLETED"
+    | "RECOVERED"
+    | "PARTIAL"
+    | "REST_DAY"
+    | "MISSED"
+    | "PENDING";
 };
 
 type WeeklyPoint = {
   label: string;
   completed: number;
-  scheduled: number;
-  rate: number;
+  xp: number;
 };
 
 type ActivityStat = {
   id: string;
   activityType: string;
   title: string;
+  tier: "CORE" | "BONUS";
   active: boolean;
   trackingMethod: string;
   dailyTarget: number | null;
@@ -52,6 +60,8 @@ type AnalyticsPayload = {
   overview: {
     currentStreak: number;
     bestStreak: number;
+    totalXp: number;
+    streakState: string;
     totalSessionsCompleted: number;
     totalActiveDays: number;
     totalActiveMinutes: number;
@@ -103,7 +113,7 @@ export function PersonalAnalyticsPanel({
   if (loading) {
     return (
       <div className="flex items-center justify-center py-16 text-xs text-muted gap-2">
-        <Loader2 className="w-4 h-4 animate-spin text-accent" />
+        <Loader2 className="w-4 h-4 animate-spin text-grid-blue" />
         Building your personal analytics...
       </div>
     );
@@ -125,15 +135,15 @@ export function PersonalAnalyticsPanel({
 
   return (
     <div className="space-y-4">
-      {/* Privacy note */}
+      {/* Privacy & XP Banner */}
       <div className="flex items-center justify-between px-1 text-[11px] text-muted">
         <span className="inline-flex items-center gap-1.5">
-          <Lock className="w-3 h-3 text-accent" />
-          Private personal analytics — only visible to you
+          <Lock className="w-3 h-3 text-grid-blue" />
+          Private profile — no public leaderboards
         </span>
-        <span className="font-mono">
-          {overview.totalActiveDays} active{" "}
-          {overview.totalActiveDays === 1 ? "day" : "days"}
+        <span className="inline-flex items-center gap-1 font-mono font-semibold text-grid-blue">
+          <Sparkles className="w-3 h-3" />
+          {overview.totalXp.toLocaleString()} XP
         </span>
       </div>
 
@@ -141,7 +151,7 @@ export function PersonalAnalyticsPanel({
       <section className="grid grid-cols-2 gap-2.5">
         <div className="bg-surface border border-border rounded-2xl p-3.5 space-y-1">
           <p className="text-[11px] text-muted inline-flex items-center gap-1">
-            <Flame className="w-3.5 h-3.5 text-accent" />
+            <Flame className="w-3.5 h-3.5 text-grid-blue" />
             Current streak
           </p>
           <p className="text-2xl font-semibold font-mono">
@@ -149,101 +159,125 @@ export function PersonalAnalyticsPanel({
             <span className="text-xs font-normal text-muted ml-1">days</span>
           </p>
           <p className="text-[11px] text-muted">
-            Best: {overview.bestStreak}d (rest-day safe)
+            Longest: {overview.bestStreak}d (rest-day safe)
           </p>
         </div>
 
         <div className="bg-surface border border-border rounded-2xl p-3.5 space-y-1">
           <p className="text-[11px] text-muted inline-flex items-center gap-1">
-            <TrendingUp className="w-3.5 h-3.5 text-accent" />
+            <TrendingUp className="w-3.5 h-3.5 text-grid-blue" />
             30-day consistency
           </p>
           <p className="text-2xl font-semibold font-mono">
             {Math.round(overview.consistency30d * 100)}%
           </p>
           <p className="text-[11px] text-muted">
-            Across {overview.activeActivitiesCount} active{" "}
+            {overview.activeActivitiesCount} active{" "}
             {overview.activeActivitiesCount === 1 ? "habit" : "habits"}
           </p>
         </div>
 
         <div className="bg-surface border border-border rounded-2xl p-3.5 space-y-1">
           <p className="text-[11px] text-muted inline-flex items-center gap-1">
-            <Award className="w-3.5 h-3.5 text-accent" />
+            <Award className="w-3.5 h-3.5 text-grid-blue" />
             Total logged
           </p>
           <p className="text-2xl font-semibold font-mono">
             {overview.totalSessionsCompleted}
           </p>
-          <p className="text-[11px] text-muted">Completed activity logs</p>
+          <p className="text-[11px] text-muted">
+            {overview.totalActiveDays} active{" "}
+            {overview.totalActiveDays === 1 ? "day" : "days"}
+          </p>
         </div>
 
         <div className="bg-surface border border-border rounded-2xl p-3.5 space-y-1">
           <p className="text-[11px] text-muted inline-flex items-center gap-1">
-            <Clock className="w-3.5 h-3.5 text-accent" />
+            <Clock className="w-3.5 h-3.5 text-grid-blue" />
             Active time
           </p>
           <p className="text-2xl font-semibold font-mono">
             {formatDurationTotal(overview.totalActiveMinutes)}
           </p>
-          <p className="text-[11px] text-muted">Logged duration total</p>
+          <p className="text-[11px] text-muted">Duration total</p>
         </div>
       </section>
 
-      {/* 28-Day Grid Heatmap */}
+      {/* 28-Day Honest History Grid (Spec §4.1 exact tile states) */}
       <section className="bg-surface border border-border rounded-2xl p-4 space-y-3">
         <div className="flex items-center justify-between">
-          <h2 className="text-sm font-semibold">Last 28 days</h2>
-          <div className="flex items-center gap-2 text-[10px] text-muted">
-            <span className="inline-flex items-center gap-1">
-              <span className="w-2.5 h-2.5 rounded-sm bg-accent inline-block" />
-              Done
-            </span>
-            <span className="inline-flex items-center gap-1">
-              <span className="w-2.5 h-2.5 rounded-sm bg-accent/40 inline-block" />
-              Partial
-            </span>
-            <span className="inline-flex items-center gap-1">
-              <span className="w-2.5 h-2.5 rounded-sm bg-surface-muted border border-border inline-block" />
-              Rest/Missed
-            </span>
-          </div>
+          <h2 className="text-sm font-semibold">28-Day History Grid</h2>
+          <span className="text-[11px] text-muted">Honest history</span>
         </div>
 
         <div className="grid grid-cols-7 gap-1.5">
           {heatmap28d.map((cell) => {
-            const bgClass =
-              cell.status === "complete"
-                ? "bg-accent text-white border-accent"
-                : cell.status === "partial"
-                  ? "bg-accent/35 text-foreground border-accent/40"
-                  : cell.status === "missed"
-                    ? "bg-red-50 text-red-700/70 border-red-200/70"
-                    : "bg-surface-muted/70 text-muted border-border/70";
+            const tileClass =
+              cell.status === "COMPLETED" || cell.status === "RECOVERED"
+                ? "bg-grid-blue text-white border-grid-blue"
+                : cell.status === "PARTIAL"
+                  ? "bg-muted/25 text-foreground border-muted/40"
+                  : cell.status === "REST_DAY"
+                    ? "bg-transparent text-muted border-dashed border-border"
+                    : cell.status === "MISSED"
+                      ? "bg-surface-muted/80 text-muted/60 border-border"
+                      : "bg-background text-muted border-border";
             return (
               <div
                 key={cell.date}
-                title={`${cell.date}: ${cell.completedCount}/${cell.dueCount} (${cell.status})`}
-                className={`aspect-square rounded-lg border flex items-center justify-center text-[10px] font-mono ${bgClass}`}
+                title={`${cell.date} · ${cell.status} (${cell.completedCount}/${cell.dueCount} core · +${cell.xpEarned} XP)`}
+                className={`relative aspect-square rounded-lg border flex flex-col items-center justify-center text-[10px] font-mono ${tileClass}`}
               >
-                {Number(cell.date.slice(8))}
+                <span>{Number(cell.date.slice(8))}</span>
+                {cell.status === "RECOVERED" && (
+                  <ShieldCheck
+                    aria-label="Recovered day"
+                    className="w-2.5 h-2.5 absolute bottom-0.5 right-0.5 text-white/95"
+                  />
+                )}
+                {cell.status === "REST_DAY" && (
+                  <span className="w-1 h-1 rounded-full bg-muted/60 mt-0.5" />
+                )}
               </div>
             );
           })}
         </div>
+
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] text-muted pt-1">
+          <span className="inline-flex items-center gap-1">
+            <span className="w-2.5 h-2.5 rounded-sm bg-grid-blue inline-block" />
+            Completed
+          </span>
+          <span className="inline-flex items-center gap-1">
+            <ShieldCheck className="w-3 h-3 text-grid-blue" />
+            Recovered
+          </span>
+          <span className="inline-flex items-center gap-1">
+            <span className="w-2.5 h-2.5 rounded-sm bg-muted/30 inline-block" />
+            Partial
+          </span>
+          <span className="inline-flex items-center gap-1">
+            <span className="w-2.5 h-2.5 rounded-sm border border-dashed border-border inline-block" />
+            Rest Day
+          </span>
+          <span className="inline-flex items-center gap-1">
+            <span className="w-2.5 h-2.5 rounded-sm bg-surface-muted border border-border inline-block" />
+            Missed
+          </span>
+        </div>
       </section>
 
-      {/* 4-Week Momentum */}
+      {/* 4-Week Momentum & XP */}
       <section className="bg-surface border border-border rounded-2xl p-4 space-y-3">
         <div className="flex items-center justify-between">
           <h2 className="text-sm font-semibold inline-flex items-center gap-1.5">
-            <Activity className="w-4 h-4 text-accent" />
+            <Activity className="w-4 h-4 text-grid-blue" />
             Weekly trend
           </h2>
-          <span className="text-[11px] text-muted">Completed logs / week</span>
+          <span className="text-[11px] text-muted">Logs &amp; XP / week</span>
         </div>
 
-        <div className="grid grid-cols-4 gap-3 items-end h-28 pt-2">
+        <div className="grid grid-cols-4 gap-3 items-end h-32 pt-2">
           {weeklyTrend.map((wk) => {
             const heightPct = Math.max(
               10,
@@ -252,18 +286,21 @@ export function PersonalAnalyticsPanel({
             return (
               <div
                 key={wk.label}
-                className="flex flex-col items-center gap-1.5 h-full justify-end"
+                className="flex flex-col items-center gap-1 h-full justify-end"
               >
                 <span className="font-mono text-[11px] font-medium text-foreground">
                   {wk.completed}
                 </span>
                 <div className="w-full bg-surface-muted rounded-lg h-16 flex items-end overflow-hidden">
                   <div
-                    className="w-full bg-accent rounded-lg transition-all"
+                    className="w-full bg-grid-blue rounded-lg transition-all"
                     style={{ height: `${heightPct}%` }}
                   />
                 </div>
                 <span className="text-[10px] text-muted">{wk.label}</span>
+                <span className="font-mono text-[9px] text-grid-blue">
+                  +{wk.xp} XP
+                </span>
               </div>
             );
           })}
@@ -285,14 +322,23 @@ export function PersonalAnalyticsPanel({
               >
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2.5">
-                    <div className="w-8 h-8 rounded-xl bg-accent-soft text-accent flex items-center justify-center shrink-0">
+                    <div className="w-8 h-8 rounded-xl bg-grid-blue-soft text-grid-blue flex items-center justify-center shrink-0">
                       <ActivityIcon type={item.activityType} />
                     </div>
                     <div>
-                      <p className="text-sm font-semibold leading-tight">
-                        {item.title}
+                      <p className="text-sm font-semibold leading-tight flex items-center gap-1.5 flex-wrap">
+                        <span>{item.title}</span>
+                        <span
+                          className={`text-[10px] font-medium px-1.5 py-0.5 rounded-full ${
+                            item.tier === "CORE"
+                              ? "bg-grid-blue-soft text-grid-blue"
+                              : "bg-accent-soft text-accent"
+                          }`}
+                        >
+                          {item.tier}
+                        </span>
                         {!item.active && (
-                          <span className="ml-1.5 text-[10px] font-normal text-muted bg-surface-muted px-1.5 py-0.5 rounded-full">
+                          <span className="text-[10px] font-normal text-muted bg-surface-muted px-1.5 py-0.5 rounded-full">
                             Archived
                           </span>
                         )}
@@ -304,14 +350,14 @@ export function PersonalAnalyticsPanel({
                       </p>
                     </div>
                   </div>
-                  <span className="font-mono text-xs font-semibold text-accent">
+                  <span className="font-mono text-xs font-semibold text-grid-blue">
                     {pct30}%
                   </span>
                 </div>
 
                 <div className="h-1.5 w-full rounded-full bg-surface-muted overflow-hidden">
                   <div
-                    className="h-full bg-accent rounded-full transition-all"
+                    className="h-full bg-grid-blue rounded-full transition-all"
                     style={{ width: `${pct30}%` }}
                   />
                 </div>
@@ -320,12 +366,13 @@ export function PersonalAnalyticsPanel({
                   <span>
                     30d: {item.completed30d}/{item.scheduled30d} scheduled
                   </span>
-                  {item.trackingMethod === "duration" && item.totalMinutes > 0 && (
-                    <span className="font-mono text-foreground/80">
-                      {formatDurationTotal(item.totalMinutes)} total · avg{" "}
-                      {item.avgMinutes}m
-                    </span>
-                  )}
+                  {item.trackingMethod === "duration" &&
+                    item.totalMinutes > 0 && (
+                      <span className="font-mono text-foreground/80">
+                        {formatDurationTotal(item.totalMinutes)} total · avg{" "}
+                        {item.avgMinutes}m
+                      </span>
+                    )}
                   {(item.trackingMethod === "quantity" ||
                     item.trackingMethod === "counter") &&
                     item.totalAmount > 0 && (

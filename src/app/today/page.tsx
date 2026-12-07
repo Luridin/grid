@@ -3,17 +3,23 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import {
+  AlertTriangle,
   BarChart3,
   BellRing,
   CalendarClock,
   Check,
   CheckCircle2,
+  Clock,
   Flame,
   Loader2,
+  Lock,
   Minus,
   Plus,
   Settings2,
   Share2,
+  ShieldCheck,
+  Sparkles,
+  X,
 } from "lucide-react";
 import { AuthGate } from "@/components/AuthGate";
 import {
@@ -23,6 +29,7 @@ import {
 } from "@/components/ActivityFormModal";
 import { PersonalAnalyticsPanel } from "@/components/PersonalAnalyticsPanel";
 import type { TrackingMethod } from "@/lib/activities";
+import type { DailySummaryRow, UserStreakRow } from "@/lib/gamification";
 
 const DAY_LABELS = ["S", "M", "T", "W", "T", "F", "S"];
 
@@ -37,27 +44,36 @@ type ActivityLog = {
   notes: string | null;
 };
 
-type DayStatus = {
+type Last7DayTile = {
   date: string;
   dow: number;
-  dueCount: number;
-  completedCount: number;
-  status: "complete" | "partial" | "missed" | "rest" | "pending";
+  requiredCoreCount: number;
+  completedCoreCount: number;
+  xpEarned: number;
+  status:
+    | "COMPLETED"
+    | "RECOVERED"
+    | "PARTIAL"
+    | "REST_DAY"
+    | "MISSED"
+    | "PENDING";
 };
 
 type TodayPayload = {
   authenticated: boolean;
   localDate: string;
+  yesterdayDate: string;
   commitments: EditableCommitment[];
   todayLogsByCommitment: Record<string, ActivityLog>;
-  dailyCounter: {
-    todayDueCount: number;
-    todayCompletedDueCount: number;
-    todayTotalCompletedCount: number;
-    currentStreak: number;
-    bestStreak: number;
-    last7Days: DayStatus[];
-  };
+  yesterdayLogsByCommitment: Record<string, ActivityLog>;
+  todaySummary: DailySummaryRow;
+  yesterdaySummary: DailySummaryRow | null;
+  streak: UserStreakRow;
+  graceWindowOpenForYesterday: boolean;
+  canRescheduleStrengthThisWeek: boolean;
+  canUseMonthlyForgotOverride: boolean;
+  recoveryPriceInr: number;
+  last7Days: Last7DayTile[];
   optedInFriends: { id: string; displayName: string; handle: string }[];
 };
 
@@ -69,6 +85,10 @@ function getLocalIsoDate() {
   const m = String(now.getMonth() + 1).padStart(2, "0");
   const d = String(now.getDate()).padStart(2, "0");
   return `${y}-${m}-${d}`;
+}
+
+function getLocalHour() {
+  return new Date().getHours();
 }
 
 function getLocalTodayLabel() {
@@ -83,6 +103,40 @@ function getLocalDayOfWeek() {
   return new Date().getDay();
 }
 
+/**
+ * Subtle synthesized celebration chime + mobile haptic snap when hitting 100% Perfect Day.
+ */
+function triggerCelebrationFeedback() {
+  try {
+    if (typeof navigator !== "undefined" && "vibrate" in navigator) {
+      navigator.vibrate([18, 35, 28]);
+    }
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext })
+        .webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const notes = [523.25, 659.25, 783.99]; // C5 - E5 - G5 warm triad
+    notes.forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.value = freq;
+      const start = ctx.currentTime + idx * 0.065;
+      gain.gain.setValueAtTime(0.001, start);
+      gain.gain.exponentialRampToValueAtTime(0.07, start + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.001, start + 0.28);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(start);
+      osc.stop(start + 0.3);
+    });
+  } catch {
+    // Ignore audio/haptics errors if browser blocks autoplay
+  }
+}
+
 export default function TodayPage() {
   const todayLabel = useSyncExternalStore(
     emptySubscribe,
@@ -94,6 +148,11 @@ export default function TodayPage() {
     getLocalIsoDate,
     () => ""
   );
+  const localHour = useSyncExternalStore(
+    emptySubscribe,
+    getLocalHour,
+    () => 12
+  );
   const todayDow = useSyncExternalStore(
     emptySubscribe,
     getLocalDayOfWeek,
@@ -101,13 +160,27 @@ export default function TodayPage() {
   );
 
   const [tab, setTab] = useState<"daily" | "analytics">("daily");
+  const [loggingYesterday, setLoggingYesterday] = useState(false);
   const [loading, setLoading] = useState(true);
   const [authenticated, setAuthenticated] = useState(false);
+
+  const [yesterdayDate, setYesterdayDate] = useState("");
   const [commitments, setCommitments] = useState<EditableCommitment[]>([]);
   const [todayLogs, setTodayLogs] = useState<Record<string, ActivityLog>>({});
-  const [dailyCounter, setDailyCounter] = useState<
-    TodayPayload["dailyCounter"] | null
-  >(null);
+  const [yesterdayLogs, setYesterdayLogs] = useState<
+    Record<string, ActivityLog>
+  >({});
+  const [todaySummary, setTodaySummary] = useState<DailySummaryRow | null>(
+    null
+  );
+  const [yesterdaySummary, setYesterdaySummary] =
+    useState<DailySummaryRow | null>(null);
+  const [streak, setStreak] = useState<UserStreakRow | null>(null);
+  const [graceOpen, setGraceOpen] = useState(false);
+  const [canRescheduleStrength, setCanRescheduleStrength] = useState(true);
+  const [canForgotOverride, setCanForgotOverride] = useState(true);
+  const [recoveryPriceInr, setRecoveryPriceInr] = useState(29);
+  const [last7Days, setLast7Days] = useState<Last7DayTile[]>([]);
   const [optedInFriends, setOptedInFriends] = useState<
     { id: string; displayName: string; handle: string }[]
   >([]);
@@ -120,19 +193,27 @@ export default function TodayPage() {
     {}
   );
   const [savingId, setSavingId] = useState<string | null>(null);
+  const [recovering, setRecovering] = useState(false);
   const [sharedIds, setSharedIds] = useState<Record<string, boolean>>({});
   const [nudgeSentTo, setNudgeSentTo] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [infoNotice, setInfoNotice] = useState<string | null>(null);
   const [analyticsRefreshKey, setAnalyticsRefreshKey] = useState(0);
 
-  // Add / Customize activity modal state
+  // Instant Perfect Day / Milestone celebration banner
+  const [celebration, setCelebration] = useState<{
+    streakCount: number;
+    milestone: number | null;
+    shared: boolean;
+  } | null>(null);
+
   const [modalOpen, setModalOpen] = useState(false);
   const [editingCommitment, setEditingCommitment] =
     useState<EditableCommitment | null>(null);
 
-  const loadToday = useCallback(async (dateStr: string) => {
+  const loadToday = useCallback(async (dateStr: string, hourVal: number) => {
     try {
-      const qs = dateStr ? `?date=${encodeURIComponent(dateStr)}` : "";
+      const qs = `?date=${encodeURIComponent(dateStr)}&hour=${hourVal}`;
       const res = await fetch(`/api/today${qs}`, { cache: "no-store" });
       const data = (await res.json()) as TodayPayload;
       if (!data.authenticated) {
@@ -141,12 +222,20 @@ export default function TodayPage() {
         return;
       }
       setAuthenticated(true);
+      setYesterdayDate(data.yesterdayDate ?? "");
       setCommitments(data.commitments ?? []);
       setTodayLogs(data.todayLogsByCommitment ?? {});
-      setDailyCounter(data.dailyCounter ?? null);
+      setYesterdayLogs(data.yesterdayLogsByCommitment ?? {});
+      setTodaySummary(data.todaySummary ?? null);
+      setYesterdaySummary(data.yesterdaySummary ?? null);
+      setStreak(data.streak ?? null);
+      setGraceOpen(Boolean(data.graceWindowOpenForYesterday));
+      setCanRescheduleStrength(Boolean(data.canRescheduleStrengthThisWeek));
+      setCanForgotOverride(Boolean(data.canUseMonthlyForgotOverride));
+      setRecoveryPriceInr(data.recoveryPriceInr ?? 29);
+      setLast7Days(data.last7Days ?? []);
       setOptedInFriends(data.optedInFriends ?? []);
 
-      // Seed default inputs from existing logs or targets
       setDurationDrafts((prev) => {
         const next = { ...prev };
         for (const c of data.commitments ?? []) {
@@ -154,7 +243,7 @@ export default function TodayPage() {
           if (log?.duration_minutes) {
             next[c.id] = String(log.duration_minutes);
           } else if (!next[c.id]) {
-            next[c.id] = String(c.daily_target ?? 30);
+            next[c.id] = String(c.daily_target ?? 15);
           }
         }
         return next;
@@ -178,16 +267,25 @@ export default function TodayPage() {
 
   useEffect(() => {
     if (localDate) {
-      void loadToday(localDate);
+      void loadToday(localDate, localHour);
     }
-  }, [localDate, loadToday]);
+  }, [localDate, localHour, loadToday]);
+
+  const activeDate =
+    loggingYesterday && graceOpen && yesterdayDate ? yesterdayDate : localDate;
+  const activeSummary =
+    loggingYesterday && graceOpen && yesterdaySummary
+      ? yesterdaySummary
+      : todaySummary;
+  const activeLogs =
+    loggingYesterday && graceOpen ? yesterdayLogs : todayLogs;
 
   async function saveActivityLog(
     commitment: EditableCommitment,
     status: "in_progress" | "completed" | "rescheduled",
     overrides?: { durationMinutes?: number | null; amount?: number | null }
   ) {
-    if (!localDate) return;
+    if (!localDate || !activeDate) return;
     setSavingId(commitment.id);
     setFeedback(null);
     try {
@@ -196,34 +294,120 @@ export default function TodayPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           commitmentId: commitment.id,
-          localDate,
+          localDate: activeDate,
+          currentLocalDate: localDate,
+          localHour,
           status,
           durationMinutes: overrides?.durationMinutes ?? null,
           amount: overrides?.amount ?? null,
         }),
       });
-      const data = (await res.json()) as { error?: string };
+      const data = (await res.json()) as {
+        error?: string;
+        justCompletedDay?: boolean;
+        milestoneHit?: number | null;
+        streak?: UserStreakRow;
+      };
       if (!res.ok) {
         setFeedback(data.error || "Could not save activity log.");
       } else {
         setEditingLogIds((prev) => ({ ...prev, [commitment.id]: false }));
         setAnalyticsRefreshKey((k) => k + 1);
-        await loadToday(localDate);
+        if (data.justCompletedDay) {
+          triggerCelebrationFeedback();
+          setCelebration({
+            streakCount: data.streak?.current_streak ?? 1,
+            milestone: data.milestoneHit ?? null,
+            shared: false,
+          });
+        }
+        await loadToday(localDate, localHour);
       }
     } finally {
       setSavingId(null);
     }
   }
 
-  async function adjustAmount(commitment: EditableCommitment, delta: number) {
-    const existingLog = todayLogs[commitment.id];
-    const current = existingLog?.amount ?? Number(amountDrafts[commitment.id] || 0);
-    const nextAmount = Math.max(0, Math.round((current + delta) * 100) / 100);
-    setAmountDrafts((prev) => ({ ...prev, [commitment.id]: String(nextAmount) }));
+  async function rescheduleStrength(commitment: EditableCommitment) {
+    if (!localDate) return;
+    setSavingId(commitment.id);
+    setFeedback(null);
+    setInfoNotice(null);
+    try {
+      const res = await fetch("/api/commitments/reschedule", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          commitmentId: commitment.id,
+          localDate,
+          localHour,
+        }),
+      });
+      const data = (await res.json()) as {
+        error?: string;
+        rescheduledTo?: string;
+      };
+      if (!res.ok) {
+        setFeedback(data.error || "Could not reschedule workout.");
+      } else {
+        setInfoNotice(
+          `Moved Strength Training to tomorrow (${data.rescheduledTo}). Weekly reschedule used.`
+        );
+        setAnalyticsRefreshKey((k) => k + 1);
+        await loadToday(localDate, localHour);
+      }
+    } finally {
+      setSavingId(null);
+    }
+  }
 
-    const target = commitment.daily_target ?? 0;
+  async function applyRecovery(mode: "forgot_override" | "recovery") {
+    if (!localDate) return;
+    setRecovering(true);
+    setFeedback(null);
+    setInfoNotice(null);
+    try {
+      const res = await fetch("/api/streaks/recover", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ mode, localDate, localHour }),
+      });
+      const data = (await res.json()) as {
+        error?: string;
+        recoveredDate?: string;
+      };
+      if (!res.ok) {
+        setFeedback(data.error || "Could not recover streak.");
+      } else {
+        setInfoNotice(
+          `Streak restored! ${data.recoveredDate} is honestly marked as RECOVERED in your Grid history.`
+        );
+        setAnalyticsRefreshKey((k) => k + 1);
+        await loadToday(localDate, localHour);
+      }
+    } finally {
+      setRecovering(false);
+    }
+  }
+
+  async function adjustAmount(commitment: EditableCommitment, delta: number) {
+    const existingLog = activeLogs[commitment.id];
+    const current =
+      existingLog?.amount ?? Number(amountDrafts[commitment.id] || 0);
+    const nextAmount = Math.max(0, Math.round((current + delta) * 100) / 100);
+    setAmountDrafts((prev) => ({
+      ...prev,
+      [commitment.id]: String(nextAmount),
+    }));
+
+    const lockedTarget =
+      activeSummary?.locked_targets?.[commitment.id] ??
+      commitment.daily_target ??
+      0;
     const status =
-      target > 0 && nextAmount >= target ? "completed" : "in_progress";
+      lockedTarget > 0 && nextAmount >= lockedTarget
+        ? "completed"
+        : "in_progress";
     await saveActivityLog(commitment, status, { amount: nextAmount });
   }
 
@@ -239,7 +423,8 @@ export default function TodayPage() {
         commitment.tracking_method === "counter") &&
       log.amount !== null
     ) {
-      summary = `Completed ${commitment.title} (${log.amount.toLocaleString()} ${commitment.target_unit || ""}).`.trim();
+      summary =
+        `Completed ${commitment.title} (${log.amount.toLocaleString()} ${commitment.target_unit || ""}).`.trim();
     }
 
     const formData = new FormData();
@@ -250,6 +435,21 @@ export default function TodayPage() {
     const res = await fetch("/api/posts", { method: "POST", body: formData });
     if (res.ok) {
       setSharedIds((prev) => ({ ...prev, [commitment.id]: true }));
+    }
+  }
+
+  async function sharePerfectDay() {
+    if (!celebration) return;
+    const caption = celebration.milestone
+      ? `Hit a ${celebration.milestone}-day streak on Grid! Completed all core commitments today.`
+      : `Perfect Day on Grid (${celebration.streakCount}-day streak). Completed all core commitments today.`;
+
+    const formData = new FormData();
+    formData.append("kind", "checkin");
+    formData.append("caption", caption);
+    const res = await fetch("/api/posts", { method: "POST", body: formData });
+    if (res.ok) {
+      setCelebration((prev) => (prev ? { ...prev, shared: true } : null));
     }
   }
 
@@ -270,8 +470,8 @@ export default function TodayPage() {
   if (loading) {
     return (
       <div className="flex-1 flex items-center justify-center py-20 text-xs text-muted gap-2">
-        <Loader2 className="w-4 h-4 animate-spin text-accent" />
-        Loading today&apos;s activities...
+        <Loader2 className="w-4 h-4 animate-spin text-grid-blue" />
+        Loading today&apos;s checklist...
       </div>
     );
   }
@@ -285,12 +485,353 @@ export default function TodayPage() {
       .filter((c) => c.activity_type !== "custom")
       .map((c) => c.activity_type)
   );
+  const activeCustomCount = commitments.filter(
+    (c) => c.activity_type === "custom"
+  ).length;
+  const coreCommitments = commitments.filter((c) => c.tier === "CORE");
+  const bonusCommitments = commitments.filter((c) => c.tier === "BONUS");
+  const lockedCoreSet = new Set(activeSummary?.locked_core_ids ?? []);
 
-  const dueCount = dailyCounter?.todayDueCount ?? 0;
-  const doneDueCount = dailyCounter?.todayCompletedDueCount ?? 0;
-  const totalDoneToday = dailyCounter?.todayTotalCompletedCount ?? 0;
-  const progressPct =
-    dueCount > 0 ? Math.min(100, Math.round((doneDueCount / dueCount) * 100)) : totalDoneToday > 0 ? 100 : 0;
+  const requiredN = activeSummary?.required_core_count ?? 0;
+  const completedN = activeSummary?.completed_core_count ?? 0;
+  const completionPct =
+    requiredN > 0 ? Math.min(100, Math.round((completedN / requiredN) * 100)) : 0;
+  const isPerfectDay = activeSummary?.status === "COMPLETED";
+  const isRestDay = activeSummary?.status === "REST_DAY";
+  const isAtRisk = streak?.streak_state === "FROZEN_AT_RISK";
+
+  function renderActivityCard(c: EditableCommitment) {
+    const log = activeLogs[c.id];
+    const isFutureStart = Boolean(
+      c.effective_from_date && c.effective_from_date > activeDate
+    );
+    const isLockedForDay = lockedCoreSet.has(c.id);
+    const isScheduledToday =
+      isLockedForDay ||
+      (!isFutureStart && (c.scheduled_days ?? []).includes(todayDow));
+    const isCompleted =
+      log?.status === "completed" || log?.status === "recovered";
+    const isRescheduled = log?.status === "rescheduled";
+    const isEditingThis = Boolean(editingLogIds[c.id]);
+    const isBusy = savingId === c.id;
+    const method: TrackingMethod = c.tracking_method || "checkbox";
+    const stepInc = c.step_increment || 1;
+    const lockedTarget =
+      activeSummary?.locked_targets?.[c.id] ?? c.daily_target ?? 0;
+    const currentAmount = log?.amount ?? Number(amountDrafts[c.id] || 0);
+    const amountPct =
+      lockedTarget > 0
+        ? Math.min(100, Math.round((currentAmount / lockedTarget) * 100))
+        : 0;
+    const isStrength = c.activity_type === "resistance_training";
+
+    return (
+      <section
+        key={c.id}
+        className={`bg-surface border rounded-2xl p-4 space-y-3 transition ${
+          isCompleted ? "border-grid-blue/40" : "border-border"
+        }`}
+      >
+        <div className="flex items-start justify-between gap-2">
+          <div className="flex items-center gap-3">
+            <div
+              className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 transition-colors ${
+                isCompleted
+                  ? "bg-grid-blue text-white"
+                  : c.tier === "CORE"
+                    ? "bg-grid-blue-soft text-grid-blue"
+                    : "bg-accent-soft text-accent"
+              }`}
+            >
+              <ActivityIcon type={c.activity_type} />
+            </div>
+            <div>
+              <h3 className="text-sm font-semibold leading-tight flex items-center gap-1.5">
+                <span>{c.title}</span>
+                <span className="font-mono text-[10px] font-medium text-muted">
+                  +{c.tier === "CORE" ? 10 : 5} XP
+                </span>
+              </h3>
+              <p className="text-[11px] text-muted mt-0.5">
+                {isFutureStart
+                  ? `Starts ${c.effective_from_date}`
+                  : isLockedForDay
+                    ? "Core · Locked today"
+                    : isScheduledToday
+                      ? c.tier === "BONUS"
+                        ? "Bonus · Optional"
+                        : "Scheduled today"
+                      : "Rest day"}
+                {method !== "checkbox" && lockedTarget > 0
+                  ? ` · Goal: ${lockedTarget.toLocaleString()} ${c.target_unit || ""}`
+                  : ""}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1.5">
+            <span
+              className={`text-[11px] font-medium px-2 py-0.5 rounded-full ${
+                isCompleted
+                  ? "bg-grid-blue-soft text-grid-blue"
+                  : isRescheduled
+                    ? "bg-warn-soft text-warn"
+                    : isLockedForDay
+                      ? "bg-surface-muted text-foreground"
+                      : "bg-surface-muted/60 text-muted"
+              }`}
+            >
+              {isCompleted
+                ? "Done"
+                : isRescheduled
+                  ? "Moved to tomorrow"
+                  : isLockedForDay
+                    ? "Due"
+                    : "Optional"}
+            </span>
+            <button
+              type="button"
+              aria-label={`Customize ${c.title}`}
+              onClick={() => {
+                setEditingCommitment(c);
+                setModalOpen(true);
+              }}
+              className="p-1.5 text-muted hover:text-foreground rounded-lg transition"
+            >
+              <Settings2 className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+
+        {/* Pending T+1 Lock Change Badge */}
+        {c.pending_changes && (
+          <div className="flex items-center gap-1.5 text-[11px] text-warn bg-warn-soft rounded-xl px-3 py-1.5">
+            <Lock className="w-3 h-3 shrink-0" />
+            <span>
+              T+1 Lock: {c.pending_changes.active === false ? "Removal" : "Edit"}{" "}
+              takes effect on {c.pending_changes.effective_date}
+            </span>
+          </div>
+        )}
+
+        {isCompleted && !isEditingThis ? (
+          <div className="rounded-xl bg-grid-blue-soft/60 border border-grid-blue/25 p-3 space-y-2">
+            <div className="flex items-center justify-between">
+              <p className="text-xs font-medium text-grid-blue inline-flex items-center gap-1.5">
+                <CheckCircle2 className="w-4 h-4" />
+                Completed
+                {method === "duration" && log?.duration_minutes
+                  ? ` · ${log.duration_minutes} ${c.target_unit || "min"}`
+                  : (method === "quantity" || method === "counter") &&
+                      log?.amount !== null &&
+                      log?.amount !== undefined
+                    ? ` · ${log.amount.toLocaleString()} ${c.target_unit || ""}`
+                    : ""}
+              </p>
+              <button
+                type="button"
+                onClick={() =>
+                  setEditingLogIds((prev) => ({ ...prev, [c.id]: true }))
+                }
+                className="text-[11px] text-grid-blue underline underline-offset-2"
+              >
+                Edit
+              </button>
+            </div>
+
+            <button
+              type="button"
+              disabled={Boolean(sharedIds[c.id])}
+              onClick={() => void shareCheckin(c, log)}
+              className="w-full py-1.5 rounded-lg bg-surface border border-grid-blue/25 text-grid-blue text-xs font-medium inline-flex items-center justify-center gap-1.5 disabled:opacity-60"
+            >
+              <Share2 className="w-3.5 h-3.5" />
+              {sharedIds[c.id]
+                ? "Shared to your Grid"
+                : "Share check-in to your Grid?"}
+            </button>
+          </div>
+        ) : method === "quantity" || method === "counter" ? (
+          <div className="space-y-2.5">
+            <div className="flex items-baseline justify-between">
+              <span className="font-mono text-base font-semibold">
+                {currentAmount.toLocaleString()}
+                <span className="text-xs font-normal text-muted ml-1">
+                  / {lockedTarget > 0 ? lockedTarget.toLocaleString() : "—"}{" "}
+                  {c.target_unit || ""}
+                </span>
+              </span>
+              {lockedTarget > 0 && (
+                <span className="font-mono text-xs text-grid-blue">
+                  {amountPct}%
+                </span>
+              )}
+            </div>
+
+            {lockedTarget > 0 && (
+              <div className="h-1.5 w-full rounded-full bg-surface-muted overflow-hidden">
+                <div
+                  className="h-full bg-grid-blue rounded-full transition-all"
+                  style={{ width: `${amountPct}%` }}
+                />
+              </div>
+            )}
+
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={isBusy || currentAmount <= 0}
+                onClick={() => void adjustAmount(c, -stepInc)}
+                className="px-3 py-2 rounded-xl border border-border bg-background text-xs font-mono font-medium inline-flex items-center gap-1 disabled:opacity-40 active:scale-95 transition"
+              >
+                <Minus className="w-3 h-3" />
+                {stepInc}
+              </button>
+              <button
+                type="button"
+                disabled={isBusy}
+                onClick={() => void adjustAmount(c, stepInc)}
+                className="flex-1 py-2 rounded-xl bg-grid-blue text-white text-xs font-mono font-medium inline-flex items-center justify-center gap-1 disabled:opacity-50 active:scale-95 transition"
+              >
+                {isBusy ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Plus className="w-3.5 h-3.5" />
+                )}
+                {stepInc} {c.target_unit || ""}
+              </button>
+              <input
+                type="number"
+                min={0}
+                step="any"
+                value={amountDrafts[c.id] ?? "0"}
+                onChange={(e) =>
+                  setAmountDrafts((prev) => ({
+                    ...prev,
+                    [c.id]: e.target.value,
+                  }))
+                }
+                onBlur={() => {
+                  const parsed = Number.parseFloat(amountDrafts[c.id] ?? "0");
+                  if (Number.isFinite(parsed) && parsed !== currentAmount) {
+                    const nextStatus =
+                      lockedTarget > 0 && parsed >= lockedTarget
+                        ? "completed"
+                        : "in_progress";
+                    void saveActivityLog(c, nextStatus, {
+                      amount: Math.max(0, parsed),
+                    });
+                  }
+                }}
+                aria-label={`Set ${c.title} value`}
+                className="w-20 text-right font-mono text-xs bg-surface-muted border border-border rounded-xl px-2.5 py-2"
+              />
+            </div>
+
+            <div className="flex items-center justify-between pt-0.5 text-[11px]">
+              <button
+                type="button"
+                disabled={isBusy}
+                onClick={() =>
+                  void saveActivityLog(c, "completed", {
+                    amount:
+                      currentAmount >= lockedTarget
+                        ? currentAmount
+                        : lockedTarget || 1,
+                  })
+                }
+                className="text-grid-blue font-medium hover:underline"
+              >
+                Complete goal ({lockedTarget || 1} {c.target_unit || ""})
+              </button>
+            </div>
+          </div>
+        ) : method === "duration" ? (
+          <div className="space-y-2.5">
+            <div className="flex items-center justify-between bg-surface-muted rounded-xl px-3 py-2">
+              <label htmlFor={`dur-${c.id}`} className="text-xs text-muted">
+                Logged ({c.target_unit || "min"})
+              </label>
+              <input
+                id={`dur-${c.id}`}
+                type="number"
+                min={1}
+                max={600}
+                value={durationDrafts[c.id] ?? ""}
+                onChange={(e) =>
+                  setDurationDrafts((prev) => ({
+                    ...prev,
+                    [c.id]: e.target.value,
+                  }))
+                }
+                className="w-20 text-right font-mono text-sm bg-surface border border-border rounded-lg px-2 py-1"
+              />
+            </div>
+
+            <div className="flex gap-2">
+              <button
+                type="button"
+                disabled={isBusy}
+                onClick={() => {
+                  const parsed = Number.parseInt(
+                    durationDrafts[c.id] ?? "",
+                    10
+                  );
+                  void saveActivityLog(c, "completed", {
+                    durationMinutes: Number.isFinite(parsed)
+                      ? parsed
+                      : lockedTarget || null,
+                  });
+                }}
+                className="flex-1 py-2 rounded-xl bg-grid-blue text-white text-xs font-medium inline-flex items-center justify-center gap-1.5 disabled:opacity-50 active:scale-[0.98] transition"
+              >
+                {isBusy && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                Log done
+              </button>
+              {isStrength && isLockedForDay && !loggingYesterday && (
+                <button
+                  type="button"
+                  disabled={isBusy || !canRescheduleStrength}
+                  onClick={() => void rescheduleStrength(c)}
+                  className="px-3 py-2 rounded-xl border border-border bg-background text-foreground text-xs font-medium inline-flex items-center justify-center gap-1 disabled:opacity-40"
+                >
+                  <CalendarClock className="w-3.5 h-3.5" />
+                  {canRescheduleStrength ? "Move +1d" : "Used 1/wk"}
+                </button>
+              )}
+            </div>
+          </div>
+        ) : (
+          <div className="flex gap-2">
+            <button
+              type="button"
+              disabled={isBusy}
+              onClick={() => void saveActivityLog(c, "completed")}
+              className="flex-1 py-2 rounded-xl bg-grid-blue text-white text-xs font-medium inline-flex items-center justify-center gap-1.5 disabled:opacity-50 active:scale-[0.98] transition"
+            >
+              {isBusy ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Check className="w-3.5 h-3.5" />
+              )}
+              Mark done
+            </button>
+            {isStrength && isLockedForDay && !loggingYesterday && (
+              <button
+                type="button"
+                disabled={isBusy || !canRescheduleStrength}
+                onClick={() => void rescheduleStrength(c)}
+                className="px-3 py-2 rounded-xl border border-border bg-background text-foreground text-xs font-medium inline-flex items-center justify-center gap-1 disabled:opacity-40"
+              >
+                <CalendarClock className="w-3.5 h-3.5" />
+                {canRescheduleStrength ? "Move +1d (1/wk)" : "1/wk used"}
+              </button>
+            )}
+          </div>
+        )}
+      </section>
+    );
+  }
 
   return (
     <div className="flex flex-col">
@@ -327,7 +868,7 @@ export default function TodayPage() {
                 : "text-muted hover:text-foreground"
             }`}
           >
-            Daily Activities
+            Daily Counter
           </button>
           <button
             type="button"
@@ -346,9 +887,23 @@ export default function TodayPage() {
 
       <div className="px-4 py-4 space-y-4">
         {feedback && (
-          <p className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-xl p-3">
+          <p className="text-xs text-red-700 bg-red-50 border border-red-200 dark:bg-red-950/40 dark:border-red-900/60 dark:text-red-300 rounded-xl p-3">
             {feedback}
           </p>
+        )}
+
+        {infoNotice && (
+          <div className="flex items-start justify-between gap-2 text-xs text-grid-blue bg-grid-blue-soft border border-grid-blue/30 rounded-xl p-3">
+            <span>{infoNotice}</span>
+            <button
+              type="button"
+              onClick={() => setInfoNotice(null)}
+              aria-label="Dismiss"
+              className="shrink-0"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
         )}
 
         {tab === "analytics" ? (
@@ -358,66 +913,231 @@ export default function TodayPage() {
           />
         ) : (
           <>
-            {/* Daily Activities Counter + Streak Strip */}
-            <section className="bg-surface border border-border rounded-2xl p-4 space-y-3.5">
-              <div className="flex items-center justify-between gap-2">
-                <div>
-                  <p className="text-[11px] font-medium uppercase tracking-wider text-muted">
-                    Daily counter
-                  </p>
-                  <p className="text-xl font-semibold font-mono mt-0.5">
-                    {dueCount > 0
-                      ? `${doneDueCount} / ${dueCount}`
-                      : `${totalDoneToday} logged`}
-                    <span className="text-xs font-sans font-normal text-muted ml-1.5">
-                      {dueCount > 0 ? "due today" : "rest day"}
-                    </span>
-                  </p>
+            {/* Instant Perfect Day / Milestone Social Prompt (Spec §4.4) */}
+            {celebration && (
+              <section className="bg-grid-blue text-white rounded-2xl p-4 space-y-3 shadow-md">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="space-y-0.5">
+                    <p className="text-xs font-mono uppercase tracking-wider text-white/80">
+                      {celebration.milestone
+                        ? `${celebration.milestone}-Day Milestone`
+                        : "Perfect Day · +25 XP Bonus"}
+                    </p>
+                    <h2 className="text-base font-semibold">
+                      {celebration.streakCount}-day streak locked in!
+                    </h2>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setCelebration(null)}
+                    aria-label="Dismiss celebration"
+                    className="p-1 rounded-lg hover:bg-white/15"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
                 </div>
 
-                <div className="flex items-center gap-1.5 rounded-full bg-accent-soft border border-accent/25 text-accent px-3 py-1.5">
-                  <Flame className="w-4 h-4" />
-                  <span className="font-mono text-sm font-semibold">
-                    {dailyCounter?.currentStreak ?? 0}
-                  </span>
-                  <span className="text-[11px]">day streak</span>
-                </div>
-              </div>
+                <button
+                  type="button"
+                  disabled={celebration.shared}
+                  onClick={() => void sharePerfectDay()}
+                  className="w-full py-2 rounded-xl bg-white text-grid-blue text-xs font-semibold inline-flex items-center justify-center gap-1.5 disabled:opacity-75"
+                >
+                  <Share2 className="w-3.5 h-3.5" />
+                  {celebration.shared
+                    ? "Shared to your Grid!"
+                    : "Share check-in to your Grid?"}
+                </button>
+              </section>
+            )}
 
-              <div className="h-2 w-full rounded-full bg-surface-muted overflow-hidden">
+            {/* 2-Hour Late-Night Grace Window Banner (00:00 - 02:00 Local Time) */}
+            {graceOpen && (
+              <section className="bg-warn-soft border border-warn/30 rounded-2xl p-3.5 flex items-center justify-between gap-3">
+                <div className="flex items-start gap-2.5 text-xs text-warn">
+                  <Clock className="w-4 h-4 shrink-0 mt-0.5" />
+                  <div>
+                    <p className="font-semibold">
+                      Late-night grace window (until 2:00 AM)
+                    </p>
+                    <p className="opacity-90">
+                      Forgot to log before midnight? Finish {yesterdayDate}{" "}
+                      before rollover locks.
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setLoggingYesterday((v) => !v)}
+                  className="shrink-0 text-[11px] font-semibold bg-surface border border-warn/30 text-warn px-2.5 py-1.5 rounded-lg"
+                >
+                  {loggingYesterday ? "Switch to Today" : "Log Yesterday"}
+                </button>
+              </section>
+            )}
+
+            {/* 24-Hour Frozen Streak Recovery Card (Spec §4.3) */}
+            {isAtRisk && streak?.at_risk_date && (
+              <section className="bg-surface border-2 border-warn/50 rounded-2xl p-4 space-y-3">
+                <div className="flex items-start gap-2.5">
+                  <AlertTriangle className="w-5 h-5 text-warn shrink-0 mt-0.5" />
+                  <div>
+                    <h2 className="text-sm font-semibold text-foreground">
+                      {streak.current_streak}-day streak frozen (24h window)
+                    </h2>
+                    <p className="text-xs text-muted leading-relaxed mt-0.5">
+                      You missed {streak.at_risk_date}. Recover it within 24
+                      hours to protect your streak—your Grid history will
+                      honestly show a{" "}
+                      <strong className="text-foreground">RECOVERED</strong>{" "}
+                      badge.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex flex-col gap-2">
+                  {canForgotOverride && (
+                    <button
+                      type="button"
+                      disabled={recovering}
+                      onClick={() => void applyRecovery("forgot_override")}
+                      className="w-full py-2.5 rounded-xl bg-grid-blue text-white text-xs font-medium inline-flex items-center justify-center gap-1.5 disabled:opacity-50"
+                    >
+                      <ShieldCheck className="w-4 h-4" />
+                      Use monthly &quot;Forgot to log&quot; override (Free ·
+                      1/mo)
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    disabled={recovering}
+                    onClick={() => void applyRecovery("recovery")}
+                    className="w-full py-2.5 rounded-xl border border-border bg-background text-foreground text-xs font-medium inline-flex items-center justify-center gap-1.5 disabled:opacity-50"
+                  >
+                    <ShieldCheck className="w-4 h-4 text-grid-blue" />
+                    Apply Streak Recovery (Planned ₹{recoveryPriceInr} · ₹0 in
+                    pilot)
+                  </button>
+                </div>
+              </section>
+            )}
+
+            {/* The "Grid Fill" Daily Counter Card */}
+            <section className="bg-surface border border-border rounded-2xl p-4 space-y-4">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3.5">
+                  {/* Proportional Grid Fill Tile (snaps to solid Grid Blue at 100%) */}
+                  <div
+                    className={`w-14 h-14 rounded-2xl border p-1.5 flex flex-col justify-end overflow-hidden transition-all duration-300 ${
+                      isPerfectDay
+                        ? "bg-grid-blue border-grid-blue scale-105 shadow-[0_0_20px_rgba(37,99,235,0.35)]"
+                        : isRestDay
+                          ? "bg-transparent border-dashed border-border items-center justify-center"
+                          : "bg-surface-muted border-border"
+                    }`}
+                  >
+                    {isPerfectDay ? (
+                      <div className="w-full h-full flex items-center justify-center text-white">
+                        <Check className="w-7 h-7" strokeWidth={2.75} />
+                      </div>
+                    ) : isRestDay ? (
+                      <span className="text-[10px] font-mono text-muted">
+                        REST
+                      </span>
+                    ) : (
+                      <div className="w-full h-full flex flex-col-reverse gap-1">
+                        {Array.from({ length: Math.max(1, requiredN) }).map(
+                          (_, idx) => (
+                            <div
+                              key={idx}
+                              className={`flex-1 rounded-sm transition-all duration-300 ${
+                                idx < completedN
+                                  ? "bg-grid-blue"
+                                  : "bg-border/60"
+                              }`}
+                            />
+                          )
+                        )}
+                      </div>
+                    )}
+                  </div>
+
+                  <div>
+                    <p className="text-[11px] font-medium uppercase tracking-wider text-muted">
+                      {loggingYesterday
+                        ? `Grace Window · ${yesterdayDate}`
+                        : isRestDay
+                          ? "Scheduled Rest Day"
+                          : "Daily Grid Counter"}
+                    </p>
+                    <p className="text-xl font-semibold font-mono mt-0.5">
+                      {isRestDay ? (
+                        "Rest Day"
+                      ) : (
+                        <>
+                          {completedN} / {requiredN}
+                          <span className="text-xs font-sans font-normal text-muted ml-1.5">
+                            core ({completionPct}%)
+                          </span>
+                        </>
+                      )}
+                    </p>
+                    <p className="text-[11px] text-grid-blue font-mono mt-0.5 inline-flex items-center gap-1">
+                      <Sparkles className="w-3 h-3" />+
+                      {activeSummary?.xp_earned ?? 0} XP today ·{" "}
+                      {(streak?.total_xp ?? 0).toLocaleString()} total
+                    </p>
+                  </div>
+                </div>
+
+                {/* Streak Pill */}
                 <div
-                  className="h-full bg-accent rounded-full transition-all duration-300"
-                  style={{ width: `${progressPct}%` }}
-                />
+                  className={`flex flex-col items-end gap-0.5 rounded-2xl border px-3 py-2 ${
+                    isAtRisk
+                      ? "bg-warn-soft border-warn/40 text-warn"
+                      : "bg-grid-blue-soft border-grid-blue/30 text-grid-blue"
+                  }`}
+                >
+                  <span className="inline-flex items-center gap-1 font-mono text-base font-bold leading-none">
+                    <Flame className="w-4 h-4" />
+                    {streak?.current_streak ?? 0}
+                  </span>
+                  <span className="text-[10px] font-medium">
+                    {isAtRisk ? "At risk" : "day streak"}
+                  </span>
+                </div>
               </div>
 
-              {dailyCounter?.last7Days && (
-                <div className="grid grid-cols-7 gap-1.5 pt-0.5">
-                  {dailyCounter.last7Days.map((day) => {
+              {/* 7-Day Honest History Strip */}
+              {last7Days.length > 0 && (
+                <div className="grid grid-cols-7 gap-1.5 pt-1 border-t border-border/60">
+                  {last7Days.map((day) => {
                     const isToday = day.date === localDate;
+                    const tileClass =
+                      day.status === "COMPLETED" || day.status === "RECOVERED"
+                        ? "bg-grid-blue text-white border-grid-blue"
+                        : day.status === "PARTIAL"
+                          ? "bg-muted/25 text-foreground border-muted/40"
+                          : day.status === "REST_DAY"
+                            ? "bg-transparent text-muted border-dashed border-border"
+                            : isToday
+                              ? "bg-surface-muted text-foreground border-foreground/40"
+                              : "bg-surface-muted/60 text-muted border-border/70";
                     return (
                       <div
                         key={day.date}
-                        className={`flex flex-col items-center py-1.5 rounded-xl border text-[11px] font-mono ${
-                          day.status === "complete"
-                            ? "bg-accent text-white border-accent"
-                            : day.status === "partial"
-                              ? "bg-accent-soft text-accent border-accent/40"
-                              : isToday
-                                ? "bg-surface-muted text-foreground border-foreground/30"
-                                : day.status === "rest"
-                                  ? "bg-transparent text-muted/60 border-transparent"
-                                  : "bg-surface-muted/50 text-muted border-border/60"
-                        }`}
+                        className={`flex flex-col items-center py-1.5 rounded-xl border text-[11px] font-mono ${tileClass}`}
                       >
                         <span>{DAY_LABELS[day.dow]}</span>
-                        <span className="mt-0.5 h-3 flex items-center">
-                          {day.status === "complete" ? (
+                        <span className="mt-0.5 h-3.5 flex items-center">
+                          {day.status === "COMPLETED" ? (
                             <Check className="w-3 h-3" />
-                          ) : day.status === "partial" ? (
-                            `${day.completedCount}/${day.dueCount}`
-                          ) : day.status === "rest" ? (
-                            "–"
+                          ) : day.status === "RECOVERED" ? (
+                            <ShieldCheck className="w-3 h-3" />
+                          ) : day.status === "PARTIAL" ? (
+                            `${day.completedCoreCount}/${day.requiredCoreCount}`
+                          ) : day.status === "REST_DAY" ? (
+                            "•"
                           ) : (
                             "·"
                           )}
@@ -429,13 +1149,13 @@ export default function TodayPage() {
               )}
             </section>
 
-            {/* User's Activities */}
-            {commitments.length === 0 ? (
-              <div className="bg-surface border border-border rounded-2xl p-6 text-center space-y-3">
-                <p className="text-sm font-semibold">No activities yet</p>
+            {/* Guided Commitment Prompt when fewer than 2 CORE activities enabled */}
+            {coreCommitments.length < 2 && (
+              <div className="rounded-2xl border border-dashed border-grid-blue/40 bg-grid-blue-soft/30 p-3.5 flex items-center justify-between gap-3">
                 <p className="text-xs text-muted leading-relaxed">
-                  Choose from Resistance Training, Sunlight, Water, Steps,
-                  Meditation, or create your own custom activity.
+                  <strong className="text-foreground">Guided setup:</strong>{" "}
+                  Enable at least 2 Core templates (e.g. Strength + Steps or
+                  Water) to build your full daily routine.
                 </p>
                 <button
                   type="button"
@@ -443,341 +1163,45 @@ export default function TodayPage() {
                     setEditingCommitment(null);
                     setModalOpen(true);
                   }}
-                  className="inline-flex items-center gap-1.5 rounded-full bg-foreground text-background text-xs font-medium px-4 py-2"
+                  className="shrink-0 rounded-full bg-grid-blue text-white text-[11px] font-medium px-3 py-1.5"
                 >
-                  <Plus className="w-3.5 h-3.5" />
-                  Add your first activity
+                  + Add
                 </button>
               </div>
-            ) : (
+            )}
+
+            {/* CORE Activities (Streak-Bearing) */}
+            <div className="space-y-3">
+              <div className="flex items-center justify-between px-1">
+                <h2 className="text-xs font-semibold uppercase tracking-wider text-muted">
+                  Core commitments ({coreCommitments.length})
+                </h2>
+                <span className="text-[11px] text-muted">
+                  Streak-bearing · +10 XP
+                </span>
+              </div>
+              {coreCommitments.length === 0 ? (
+                <div className="bg-surface border border-border rounded-2xl p-5 text-center text-xs text-muted">
+                  No Core activities enabled yet. Tap <strong>+ Activity</strong>{" "}
+                  above to start your Daily Counter.
+                </div>
+              ) : (
+                coreCommitments.map(renderActivityCard)
+              )}
+            </div>
+
+            {/* BONUS Activities (Optional XP) */}
+            {bonusCommitments.length > 0 && (
               <div className="space-y-3">
-                {commitments.map((c) => {
-                  const log = todayLogs[c.id];
-                  const isDueToday = (c.scheduled_days ?? []).includes(
-                    todayDow
-                  );
-                  const isCompleted =
-                    log?.status === "completed" || log?.status === "recovered";
-                  const isRescheduled = log?.status === "rescheduled";
-                  const isEditingThis = Boolean(editingLogIds[c.id]);
-                  const isBusy = savingId === c.id;
-                  const method: TrackingMethod =
-                    c.tracking_method || "duration";
-                  const stepInc = c.step_increment || 1;
-                  const currentAmount =
-                    log?.amount ?? Number(amountDrafts[c.id] || 0);
-                  const target = c.daily_target ?? 0;
-                  const amountPct =
-                    target > 0
-                      ? Math.min(100, Math.round((currentAmount / target) * 100))
-                      : 0;
-
-                  return (
-                    <section
-                      key={c.id}
-                      className="bg-surface border border-border rounded-2xl p-4 space-y-3"
-                    >
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="flex items-center gap-3">
-                          <div
-                            className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
-                              isCompleted
-                                ? "bg-accent text-white"
-                                : "bg-accent-soft text-accent"
-                            }`}
-                          >
-                            <ActivityIcon type={c.activity_type} />
-                          </div>
-                          <div>
-                            <h2 className="text-sm font-semibold leading-tight">
-                              {c.title}
-                            </h2>
-                            <p className="text-[11px] text-muted mt-0.5">
-                              {isDueToday ? "Scheduled today" : "Rest day"}
-                              {method !== "checkbox" && target > 0
-                                ? ` · Goal: ${target.toLocaleString()} ${c.target_unit || ""}`
-                                : ""}
-                            </p>
-                          </div>
-                        </div>
-
-                        <div className="flex items-center gap-1.5">
-                          <span
-                            className={`text-[11px] font-medium px-2 py-0.5 rounded-full ${
-                              isCompleted
-                                ? "bg-accent-soft text-accent"
-                                : isRescheduled
-                                  ? "bg-warn-soft text-warn"
-                                  : isDueToday
-                                    ? "bg-surface-muted text-foreground"
-                                    : "bg-surface-muted/60 text-muted"
-                            }`}
-                          >
-                            {isCompleted
-                              ? "Done"
-                              : isRescheduled
-                                ? "Rescheduled"
-                                : isDueToday
-                                  ? "Due"
-                                  : "Optional"}
-                          </span>
-                          <button
-                            type="button"
-                            aria-label={`Customize ${c.title}`}
-                            onClick={() => {
-                              setEditingCommitment(c);
-                              setModalOpen(true);
-                            }}
-                            className="p-1.5 text-muted hover:text-foreground rounded-lg transition"
-                          >
-                            <Settings2 className="w-4 h-4" />
-                          </button>
-                        </div>
-                      </div>
-
-                      {/* Adaptive Tracking Controls */}
-                      {isCompleted && !isEditingThis ? (
-                        <div className="rounded-xl bg-accent-soft/70 border border-accent/20 p-3 space-y-2">
-                          <div className="flex items-center justify-between">
-                            <p className="text-xs font-medium text-accent inline-flex items-center gap-1.5">
-                              <CheckCircle2 className="w-4 h-4" />
-                              Logged
-                              {method === "duration" && log?.duration_minutes
-                                ? ` · ${log.duration_minutes} ${c.target_unit || "min"}`
-                                : (method === "quantity" ||
-                                      method === "counter") &&
-                                    log?.amount !== null &&
-                                    log?.amount !== undefined
-                                  ? ` · ${log.amount.toLocaleString()} ${c.target_unit || ""}`
-                                  : ""}
-                            </p>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setEditingLogIds((prev) => ({
-                                  ...prev,
-                                  [c.id]: true,
-                                }))
-                              }
-                              className="text-[11px] text-accent underline underline-offset-2"
-                            >
-                              Edit
-                            </button>
-                          </div>
-
-                          <button
-                            type="button"
-                            disabled={Boolean(sharedIds[c.id])}
-                            onClick={() => void shareCheckin(c, log)}
-                            className="w-full py-1.5 rounded-lg bg-surface border border-accent/25 text-accent text-xs font-medium inline-flex items-center justify-center gap-1.5 disabled:opacity-60"
-                          >
-                            <Share2 className="w-3.5 h-3.5" />
-                            {sharedIds[c.id]
-                              ? "Posted check-in to feed"
-                              : "Post check-in to circle feed"}
-                          </button>
-                        </div>
-                      ) : method === "quantity" || method === "counter" ? (
-                        <div className="space-y-2.5">
-                          <div className="flex items-baseline justify-between">
-                            <span className="font-mono text-base font-semibold">
-                              {currentAmount.toLocaleString()}
-                              <span className="text-xs font-normal text-muted ml-1">
-                                / {target > 0 ? target.toLocaleString() : "—"}{" "}
-                                {c.target_unit || ""}
-                              </span>
-                            </span>
-                            {target > 0 && (
-                              <span className="font-mono text-xs text-accent">
-                                {amountPct}%
-                              </span>
-                            )}
-                          </div>
-
-                          {target > 0 && (
-                            <div className="h-1.5 w-full rounded-full bg-surface-muted overflow-hidden">
-                              <div
-                                className="h-full bg-accent rounded-full transition-all"
-                                style={{ width: `${amountPct}%` }}
-                              />
-                            </div>
-                          )}
-
-                          <div className="flex items-center gap-2">
-                            <button
-                              type="button"
-                              disabled={isBusy || currentAmount <= 0}
-                              onClick={() => void adjustAmount(c, -stepInc)}
-                              className="px-3 py-2 rounded-xl border border-border bg-background text-xs font-mono font-medium inline-flex items-center gap-1 disabled:opacity-40 active:scale-95 transition"
-                            >
-                              <Minus className="w-3 h-3" />
-                              {stepInc}
-                            </button>
-                            <button
-                              type="button"
-                              disabled={isBusy}
-                              onClick={() => void adjustAmount(c, stepInc)}
-                              className="flex-1 py-2 rounded-xl bg-accent text-white text-xs font-mono font-medium inline-flex items-center justify-center gap-1 disabled:opacity-50 active:scale-95 transition"
-                            >
-                              {isBusy ? (
-                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                              ) : (
-                                <Plus className="w-3.5 h-3.5" />
-                              )}
-                              {stepInc} {c.target_unit || ""}
-                            </button>
-                            <input
-                              type="number"
-                              min={0}
-                              step="any"
-                              value={amountDrafts[c.id] ?? "0"}
-                              onChange={(e) =>
-                                setAmountDrafts((prev) => ({
-                                  ...prev,
-                                  [c.id]: e.target.value,
-                                }))
-                              }
-                              onBlur={() => {
-                                const parsed = Number.parseFloat(
-                                  amountDrafts[c.id] ?? "0"
-                                );
-                                if (
-                                  Number.isFinite(parsed) &&
-                                  parsed !== currentAmount
-                                ) {
-                                  const nextStatus =
-                                    target > 0 && parsed >= target
-                                      ? "completed"
-                                      : "in_progress";
-                                  void saveActivityLog(c, nextStatus, {
-                                    amount: Math.max(0, parsed),
-                                  });
-                                }
-                              }}
-                              aria-label={`Set ${c.title} value`}
-                              className="w-20 text-right font-mono text-xs bg-surface-muted border border-border rounded-xl px-2.5 py-2"
-                            />
-                          </div>
-
-                          <div className="flex items-center justify-between pt-0.5 text-[11px]">
-                            <button
-                              type="button"
-                              disabled={isBusy}
-                              onClick={() =>
-                                void saveActivityLog(c, "completed", {
-                                  amount:
-                                    currentAmount > 0
-                                      ? currentAmount
-                                      : target || 1,
-                                })
-                              }
-                              className="text-accent font-medium hover:underline"
-                            >
-                              Mark complete
-                            </button>
-                            <button
-                              type="button"
-                              disabled={isBusy}
-                              onClick={() =>
-                                void saveActivityLog(c, "rescheduled")
-                              }
-                              className="text-muted hover:text-foreground"
-                            >
-                              Reschedule
-                            </button>
-                          </div>
-                        </div>
-                      ) : method === "duration" ? (
-                        <div className="space-y-2.5">
-                          <div className="flex items-center justify-between bg-surface-muted rounded-xl px-3 py-2">
-                            <label
-                              htmlFor={`dur-${c.id}`}
-                              className="text-xs text-muted"
-                            >
-                              Duration ({c.target_unit || "min"})
-                            </label>
-                            <input
-                              id={`dur-${c.id}`}
-                              type="number"
-                              min={1}
-                              max={600}
-                              value={durationDrafts[c.id] ?? ""}
-                              onChange={(e) =>
-                                setDurationDrafts((prev) => ({
-                                  ...prev,
-                                  [c.id]: e.target.value,
-                                }))
-                              }
-                              className="w-20 text-right font-mono text-sm bg-surface border border-border rounded-lg px-2 py-1"
-                            />
-                          </div>
-
-                          <div className="grid grid-cols-2 gap-2">
-                            <button
-                              type="button"
-                              disabled={isBusy}
-                              onClick={() => {
-                                const parsed = Number.parseInt(
-                                  durationDrafts[c.id] ?? "",
-                                  10
-                                );
-                                void saveActivityLog(c, "completed", {
-                                  durationMinutes: Number.isFinite(parsed)
-                                    ? parsed
-                                    : null,
-                                });
-                              }}
-                              className="py-2 rounded-xl bg-accent text-white text-xs font-medium inline-flex items-center justify-center gap-1.5 disabled:opacity-50 active:scale-[0.98] transition"
-                            >
-                              {isBusy && (
-                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                              )}
-                              Log done
-                            </button>
-                            <button
-                              type="button"
-                              disabled={isBusy}
-                              onClick={() =>
-                                void saveActivityLog(c, "rescheduled")
-                              }
-                              className="py-2 rounded-xl border border-border bg-background text-foreground text-xs font-medium inline-flex items-center justify-center gap-1.5 disabled:opacity-50 active:scale-[0.98] transition"
-                            >
-                              <CalendarClock className="w-3.5 h-3.5" />
-                              Reschedule
-                            </button>
-                          </div>
-                        </div>
-                      ) : (
-                        <div className="grid grid-cols-2 gap-2">
-                          <button
-                            type="button"
-                            disabled={isBusy}
-                            onClick={() => void saveActivityLog(c, "completed")}
-                            className="py-2 rounded-xl bg-accent text-white text-xs font-medium inline-flex items-center justify-center gap-1.5 disabled:opacity-50 active:scale-[0.98] transition"
-                          >
-                            {isBusy ? (
-                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                            ) : (
-                              <Check className="w-3.5 h-3.5" />
-                            )}
-                            Mark done
-                          </button>
-                          <button
-                            type="button"
-                            disabled={isBusy}
-                            onClick={() =>
-                              void saveActivityLog(c, "rescheduled")
-                            }
-                            className="py-2 rounded-xl border border-border bg-background text-foreground text-xs font-medium inline-flex items-center justify-center gap-1.5 disabled:opacity-50 active:scale-[0.98] transition"
-                          >
-                            <CalendarClock className="w-3.5 h-3.5" />
-                            Reschedule
-                          </button>
-                        </div>
-                      )}
-                    </section>
-                  );
-                })}
+                <div className="flex items-center justify-between px-1">
+                  <h2 className="text-xs font-semibold uppercase tracking-wider text-muted">
+                    Bonus habits ({bonusCommitments.length})
+                  </h2>
+                  <span className="text-[11px] text-muted">
+                    Optional · +5 XP
+                  </span>
+                </div>
+                {bonusCommitments.map(renderActivityCard)}
               </div>
             )}
 
@@ -790,14 +1214,14 @@ export default function TodayPage() {
                 </h2>
               </div>
               <p className="text-xs text-muted leading-relaxed">
-                Only friends you explicitly opt in on the Circle tab can receive
-                a check-in prompt. Revoking permission immediately stops nudges.
+                Raw logs and streaks stay private. Only friends you explicitly
+                opt in on the Circle tab can receive a check-in prompt.
               </p>
 
               {optedInFriends.length === 0 ? (
                 <Link
                   href="/circle"
-                  className="inline-block text-xs font-medium text-accent underline underline-offset-2"
+                  className="inline-block text-xs font-medium text-grid-blue underline underline-offset-2"
                 >
                   Enable a trusted friend on the Circle tab →
                 </Link>
@@ -814,7 +1238,7 @@ export default function TodayPage() {
                         }
                         className={`px-3 py-1.5 rounded-full text-xs font-medium border transition ${
                           sent
-                            ? "bg-accent-soft border-accent text-accent"
+                            ? "bg-grid-blue-soft border-grid-blue text-grid-blue"
                             : "border-border bg-background hover:bg-surface-muted"
                         }`}
                       >
@@ -833,12 +1257,15 @@ export default function TodayPage() {
 
       {modalOpen && (
         <ActivityFormModal
+          localDate={localDate}
           existingTypes={existingPresetTypes}
+          activeCustomCount={activeCustomCount}
           editing={editingCommitment}
           onClose={() => setModalOpen(false)}
-          onSaved={async () => {
+          onSaved={async (notice) => {
+            if (notice) setInfoNotice(notice);
             setAnalyticsRefreshKey((k) => k + 1);
-            if (localDate) await loadToday(localDate);
+            if (localDate) await loadToday(localDate, localHour);
           }}
         />
       )}

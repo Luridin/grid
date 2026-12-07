@@ -1,10 +1,14 @@
 import { NextResponse } from "next/server";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import {
+  MAX_ACTIVE_CUSTOM_ACTIVITIES,
+  MAX_ACTIVITY_NAME_LENGTH,
+  defaultTitleForType,
+  type ActivityTier,
   type ActivityType,
   type TrackingMethod,
-  defaultTitleForType,
 } from "@/lib/activities";
+import { shiftIsoDate } from "@/lib/habit-metrics";
 
 const VALID_TYPES = new Set<ActivityType>([
   "resistance_training",
@@ -26,10 +30,13 @@ type CreateCommitmentBody = {
   activityType?: string;
   title?: string;
   trackingMethod?: string;
+  tier?: string;
   dailyTarget?: number | null;
   targetUnit?: string | null;
   stepIncrement?: number | null;
   scheduledDays?: number[];
+  localDate?: string;
+  includeToday?: boolean;
 };
 
 export async function POST(request: Request) {
@@ -65,13 +72,38 @@ export async function POST(request: Request) {
     );
   }
 
-  const title =
-    body.title?.trim() || defaultTitleForType(activityType);
-  if (title.length < 2 || title.length > 60) {
+  const tier: ActivityTier = body.tier === "BONUS" ? "BONUS" : "CORE";
+
+  const title = (body.title?.trim() || defaultTitleForType(activityType)).slice(
+    0,
+    MAX_ACTIVITY_NAME_LENGTH
+  );
+  if (title.length < 2) {
     return NextResponse.json(
-      { error: "Activity name must be between 2 and 60 characters." },
+      {
+        error: `Activity name must be 2–${MAX_ACTIVITY_NAME_LENGTH} characters.`,
+      },
       { status: 400 }
     );
+  }
+
+  // Enforce maximum 3 active custom activities per member
+  if (activityType === "custom") {
+    const { count: customCount } = await supabase
+      .from("commitments")
+      .select("id", { count: "exact", head: true })
+      .eq("user_id", user.id)
+      .eq("activity_type", "custom")
+      .eq("active", true);
+
+    if ((customCount ?? 0) >= MAX_ACTIVE_CUSTOM_ACTIVITIES) {
+      return NextResponse.json(
+        {
+          error: `Maximum of ${MAX_ACTIVE_CUSTOM_ACTIVITIES} active custom activities allowed to prevent checklist fatigue.`,
+        },
+        { status: 400 }
+      );
+    }
   }
 
   const scheduledDays =
@@ -99,10 +131,10 @@ export async function POST(request: Request) {
     (trackingMethod === "duration"
       ? "min"
       : trackingMethod === "counter"
-        ? "count"
+        ? "steps"
         : trackingMethod === "quantity"
-          ? "units"
-          : "done");
+          ? "ml"
+          : "session");
 
   const stepIncrement =
     typeof body.stepIncrement === "number" &&
@@ -111,7 +143,17 @@ export async function POST(request: Request) {
       ? body.stepIncrement
       : 1;
 
-  // For preset activities, re-activate an archived one if it exists instead of failing
+  const todayIso =
+    body.localDate && /^\d{4}-\d{2}-\d{2}$/.test(body.localDate)
+      ? body.localDate
+      : new Date().toISOString().slice(0, 10);
+
+  // Spec §2.3: Adding a new CORE activity takes effect tomorrow unless user opts to include today
+  const includeToday = body.includeToday !== false;
+  const effectiveFromDate =
+    tier === "CORE" && !includeToday ? shiftIsoDate(todayIso, 1) : todayIso;
+
+  // Reactivate archived preset if present
   if (activityType !== "custom") {
     const { data: existingPreset } = await supabase
       .from("commitments")
@@ -125,19 +167,23 @@ export async function POST(request: Request) {
     if (existingPreset) {
       if (existingPreset.active) {
         return NextResponse.json(
-          { error: `${title} is already in your Today list.` },
+          { error: `${title} is already active in your Today list.` },
           { status: 409 }
         );
       }
+
       const { data: reactivated, error: reactivateError } = await supabase
         .from("commitments")
         .update({
           title,
           tracking_method: trackingMethod,
+          tier,
           daily_target: dailyTarget,
           target_unit: targetUnit,
           step_increment: stepIncrement,
           scheduled_days: scheduledDays,
+          effective_from_date: effectiveFromDate,
+          pending_changes: null,
           active: true,
           updated_at: new Date().toISOString(),
         })
@@ -154,7 +200,7 @@ export async function POST(request: Request) {
       }
 
       return NextResponse.json(
-        { ok: true, commitment: reactivated },
+        { ok: true, commitment: reactivated, effectiveFromDate },
         { status: 201 }
       );
     }
@@ -167,10 +213,12 @@ export async function POST(request: Request) {
       activity_type: activityType,
       title,
       tracking_method: trackingMethod,
+      tier,
       daily_target: dailyTarget,
       target_unit: targetUnit,
       step_increment: stepIncrement,
       scheduled_days: scheduledDays,
+      effective_from_date: effectiveFromDate,
       active: true,
     })
     .select("*")
@@ -180,7 +228,7 @@ export async function POST(request: Request) {
     const hint =
       error?.message?.includes("column") ||
       error?.message?.includes("check constraint")
-        ? "Run supabase/migrations/002_custom_activities.sql in Supabase SQL Editor first."
+        ? "Run supabase/migrations/003_gamification_engine.sql in Supabase SQL Editor first."
         : error?.message || "Could not create activity.";
     return NextResponse.json({ error: hint }, { status: 400 });
   }
@@ -199,8 +247,12 @@ export async function POST(request: Request) {
       commitment_id: created.id,
       activity_type: activityType,
       tracking_method: trackingMethod,
+      tier,
     },
   });
 
-  return NextResponse.json({ ok: true, commitment: created }, { status: 201 });
+  return NextResponse.json(
+    { ok: true, commitment: created, effectiveFromDate },
+    { status: 201 }
+  );
 }

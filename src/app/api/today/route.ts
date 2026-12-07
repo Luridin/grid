@@ -1,12 +1,7 @@
 import { NextResponse } from "next/server";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
-import { defaultTitleForType } from "@/lib/activities";
-import {
-  computeOverallDailyCounter,
-  shiftIsoDate,
-  type ActivityLogRecord,
-  type CommitmentRecord,
-} from "@/lib/habit-metrics";
+import { reconcileDailyState } from "@/lib/gamification";
+import { dayOfWeekForIsoDate, shiftIsoDate } from "@/lib/habit-metrics";
 
 export async function GET(request: Request) {
   const supabase = await createServerSupabaseClient();
@@ -21,80 +16,14 @@ export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const localDate =
     searchParams.get("date") || new Date().toISOString().slice(0, 10);
+  const hourParam = Number.parseInt(searchParams.get("hour") ?? "", 10);
+  const localHour =
+    Number.isFinite(hourParam) && hourParam >= 0 && hourParam <= 23
+      ? hourParam
+      : 12;
 
-  let { data: commitments } = await supabase
-    .from("commitments")
-    .select("*")
-    .eq("user_id", user.id)
-    .eq("active", true)
-    .order("created_at", { ascending: true });
-
-  // Seed default Resistance Training only if user has zero commitments at all
-  if (!commitments || commitments.length === 0) {
-    const { count: anyCount } = await supabase
-      .from("commitments")
-      .select("id", { count: "exact", head: true })
-      .eq("user_id", user.id);
-
-    if ((anyCount ?? 0) === 0) {
-      const { data: created } = await supabase
-        .from("commitments")
-        .insert({
-          user_id: user.id,
-          activity_type: "resistance_training",
-          scheduled_days: [1, 3, 5],
-          daily_target: 45,
-          target_unit: "min",
-          active: true,
-        })
-        .select("*")
-        .single();
-      commitments = created ? [created] : [];
-    } else {
-      commitments = [];
-    }
-  }
-
-  const normalizedCommitments: CommitmentRecord[] = (commitments ?? []).map(
-    (c) => {
-      const rec = c as CommitmentRecord;
-      return {
-        ...rec,
-        title: rec.title || defaultTitleForType(rec.activity_type),
-        tracking_method:
-          rec.tracking_method ||
-          (rec.activity_type === "water"
-            ? "quantity"
-            : rec.activity_type === "step_counter"
-              ? "counter"
-              : "duration"),
-        daily_target:
-          rec.daily_target !== null && rec.daily_target !== undefined
-            ? Number(rec.daily_target)
-            : null,
-        step_increment:
-          rec.step_increment !== null && rec.step_increment !== undefined
-            ? Number(rec.step_increment)
-            : rec.activity_type === "water"
-              ? 250
-              : rec.activity_type === "step_counter"
-                ? 500
-                : 1,
-      };
-    }
-  );
-
-  const windowStart = shiftIsoDate(localDate, -60);
-
-  const [{ data: logs }, { data: nudgeRows }] = await Promise.all([
-    supabase
-      .from("activity_logs")
-      .select(
-        "id, commitment_id, local_date, status, originally_missed, duration_minutes, amount, notes, updated_at"
-      )
-      .eq("user_id", user.id)
-      .gte("local_date", windowStart)
-      .order("local_date", { ascending: false }),
+  const [state, { data: nudgeRows }] = await Promise.all([
+    reconcileDailyState(supabase, user.id, localDate, localHour),
     supabase
       .from("nudge_permissions")
       .select(
@@ -114,23 +43,48 @@ export async function GET(request: Request) {
       .is("revoked_at", null),
   ]);
 
-  const normalizedLogs: ActivityLogRecord[] = (logs ?? []).map((l) => ({
-    ...l,
-    amount: l.amount !== null && l.amount !== undefined ? Number(l.amount) : null,
-  }));
-
-  const todayLogsByCommitment: Record<string, ActivityLogRecord> = {};
-  for (const log of normalizedLogs) {
-    if (log.local_date === localDate) {
-      todayLogsByCommitment[log.commitment_id] = log;
-    }
-  }
-
-  const dailyCounter = computeOverallDailyCounter(
-    normalizedCommitments,
-    normalizedLogs,
-    localDate
+  const summaryByDate = new Map(
+    state.recentSummaries.map((s) => [s.local_date, s])
   );
+
+  // Build last 7 days strip from authoritative daily_summaries
+  const last7Days = [];
+  for (let offset = -6; offset <= 0; offset += 1) {
+    const iso = shiftIsoDate(localDate, offset);
+    const s = summaryByDate.get(iso);
+    const dow = dayOfWeekForIsoDate(iso);
+
+    let tileState:
+      | "COMPLETED"
+      | "RECOVERED"
+      | "PARTIAL"
+      | "REST_DAY"
+      | "MISSED"
+      | "PENDING";
+
+    if (!s) {
+      tileState = iso === localDate ? "PENDING" : "REST_DAY";
+    } else if (s.status === "COMPLETED") {
+      tileState = "COMPLETED";
+    } else if (s.status === "RECOVERED") {
+      tileState = "RECOVERED";
+    } else if (s.status === "REST_DAY") {
+      tileState = "REST_DAY";
+    } else if (s.status === "MISSED") {
+      tileState = s.completed_core_count > 0 ? "PARTIAL" : "MISSED";
+    } else {
+      tileState = s.completed_core_count > 0 ? "PARTIAL" : "PENDING";
+    }
+
+    last7Days.push({
+      date: iso,
+      dow,
+      requiredCoreCount: s?.required_core_count ?? 0,
+      completedCoreCount: s?.completed_core_count ?? 0,
+      xpEarned: s?.xp_earned ?? 0,
+      status: tileState,
+    });
+  }
 
   const optedInFriends = (nudgeRows ?? [])
     .map((row) => {
@@ -148,9 +102,18 @@ export async function GET(request: Request) {
     {
       authenticated: true,
       localDate,
-      commitments: normalizedCommitments,
-      todayLogsByCommitment,
-      dailyCounter,
+      yesterdayDate: shiftIsoDate(localDate, -1),
+      commitments: state.commitments,
+      todayLogsByCommitment: state.todayLogsByCommitment,
+      yesterdayLogsByCommitment: state.yesterdayLogsByCommitment,
+      todaySummary: state.todaySummary,
+      yesterdaySummary: state.yesterdaySummary,
+      streak: state.streak,
+      graceWindowOpenForYesterday: state.graceWindowOpenForYesterday,
+      canRescheduleStrengthThisWeek: state.canRescheduleStrengthThisWeek,
+      canUseMonthlyForgotOverride: state.canUseMonthlyForgotOverride,
+      recoveryPriceInr: state.recoveryPriceInr,
+      last7Days,
       optedInFriends,
     },
     { headers: { "Cache-Control": "no-store, private" } }

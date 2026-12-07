@@ -13,6 +13,8 @@
   --border: #e6e3dc;
   --accent: #1f4e3d;
   --accent-soft: #e7f0ec;
+  --grid-blue: #2563eb;
+  --grid-blue-soft: #dbeafe;
   --warn: #9a5b13;
   --warn-soft: #fbf2e4;
 }
@@ -28,6 +30,8 @@ html.dark {
   --border: #2e2e2a;
   --accent: #3f9c78;
   --accent-soft: #162c24;
+  --grid-blue: #3b82f6;
+  --grid-blue-soft: #172554;
   --warn: #e09a46;
   --warn-soft: #2e2315;
 }
@@ -42,6 +46,8 @@ html.dark {
   --color-border: var(--border);
   --color-accent: var(--accent);
   --color-accent-soft: var(--accent-soft);
+  --color-grid-blue: var(--grid-blue);
+  --color-grid-blue-soft: var(--grid-blue-soft);
   --color-warn: var(--warn);
   --color-warn-soft: var(--warn-soft);
   --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif;

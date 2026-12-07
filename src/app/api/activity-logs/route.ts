@@ -1,9 +1,13 @@
 import { NextResponse } from "next/server";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
+import { reconcileDailyState } from "@/lib/gamification";
+import { shiftIsoDate } from "@/lib/habit-metrics";
 
 type LogBody = {
   commitmentId?: string;
-  localDate?: string;
+  localDate?: string; // Target date being logged (today, or yesterday during 00:00-02:00 grace window)
+  currentLocalDate?: string; // Today's device local date
+  localHour?: number;
   status?: "in_progress" | "completed" | "rescheduled" | "missed" | "recovered";
   durationMinutes?: number | null;
   amount?: number | null;
@@ -27,12 +31,35 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Invalid request." }, { status: 400 });
   }
 
-  const localDate = body.localDate?.trim() ?? "";
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(localDate)) {
+  const targetDate = body.localDate?.trim() ?? "";
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(targetDate)) {
     return NextResponse.json(
       { error: "Valid localDate (YYYY-MM-DD) is required." },
       { status: 400 }
     );
+  }
+
+  const currentLocalDate =
+    body.currentLocalDate && /^\d{4}-\d{2}-\d{2}$/.test(body.currentLocalDate)
+      ? body.currentLocalDate
+      : targetDate;
+  const localHour =
+    typeof body.localHour === "number" && Number.isFinite(body.localHour)
+      ? body.localHour
+      : 12;
+
+  // Enforce 2-hour grace window if attempting to log for yesterday
+  const yesterdayIso = shiftIsoDate(currentLocalDate, -1);
+  if (targetDate !== currentLocalDate) {
+    if (targetDate !== yesterdayIso || localHour >= 2) {
+      return NextResponse.json(
+        {
+          error:
+            "Past days are locked after the 2:00 AM local grace window. Use Streak Recovery if eligible.",
+        },
+        { status: 403 }
+      );
+    }
   }
 
   const requestedStatus = body.status;
@@ -45,52 +72,37 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Invalid log status." }, { status: 400 });
   }
 
-  let commitmentId = body.commitmentId;
-  let dailyTarget: number | null = null;
-  if (commitmentId) {
-    const { data: commitment } = await supabase
-      .from("commitments")
-      .select("id, daily_target")
-      .eq("id", commitmentId)
-      .eq("user_id", user.id)
-      .maybeSingle();
-    if (!commitment) {
-      return NextResponse.json(
-        { error: "Activity not found." },
-        { status: 404 }
-      );
-    }
-    dailyTarget =
-      commitment.daily_target !== null ? Number(commitment.daily_target) : null;
-  } else {
-    const { data: commitment } = await supabase
-      .from("commitments")
-      .select("id, daily_target")
-      .eq("user_id", user.id)
-      .eq("active", true)
-      .order("created_at", { ascending: true })
-      .limit(1)
-      .maybeSingle();
-    commitmentId = commitment?.id;
-    dailyTarget =
-      commitment?.daily_target !== null && commitment?.daily_target !== undefined
-        ? Number(commitment.daily_target)
-        : null;
+  const { data: commitment } = await supabase
+    .from("commitments")
+    .select("id, daily_target, tracking_method")
+    .eq("id", body.commitmentId ?? "")
+    .eq("user_id", user.id)
+    .maybeSingle();
+
+  if (!commitment) {
+    return NextResponse.json({ error: "Activity not found." }, { status: 404 });
   }
 
-  if (!commitmentId) {
-    return NextResponse.json(
-      { error: "No active activity found." },
-      { status: 404 }
-    );
-  }
+  // Respect locked target if one exists for targetDate (T+1 Lock)
+  const { data: targetSummary } = await supabase
+    .from("daily_summaries")
+    .select("locked_targets")
+    .eq("user_id", user.id)
+    .eq("local_date", targetDate)
+    .maybeSingle();
+
+  const lockedTargets =
+    (targetSummary?.locked_targets as Record<string, number> | null) ?? {};
+  const effectiveTarget =
+    lockedTargets[commitment.id] ??
+    (commitment.daily_target !== null ? Number(commitment.daily_target) : null);
 
   const { data: existing } = await supabase
     .from("activity_logs")
     .select("id, status, originally_missed")
     .eq("user_id", user.id)
-    .eq("commitment_id", commitmentId)
-    .eq("local_date", localDate)
+    .eq("commitment_id", commitment.id)
+    .eq("local_date", targetDate)
     .maybeSingle();
 
   const originallyMissed =
@@ -112,14 +124,14 @@ export async function POST(request: Request) {
       ? Math.round(body.amount * 100) / 100
       : null;
 
-  // Auto-upgrade incremental logs to 'completed' when daily_target is reached
+  // Auto-evaluate DONE when logged_value >= effectiveTarget
   let finalStatus = requestedStatus;
   if (
     finalStatus === "in_progress" &&
     amount !== null &&
-    dailyTarget !== null &&
-    dailyTarget > 0 &&
-    amount >= dailyTarget
+    effectiveTarget !== null &&
+    effectiveTarget > 0 &&
+    amount >= effectiveTarget
   ) {
     finalStatus = "completed";
   }
@@ -129,8 +141,8 @@ export async function POST(request: Request) {
     .upsert(
       {
         user_id: user.id,
-        commitment_id: commitmentId,
-        local_date: localDate,
+        commitment_id: commitment.id,
+        local_date: targetDate,
         status: finalStatus,
         originally_missed: originallyMissed,
         duration_minutes: duration,
@@ -166,13 +178,29 @@ export async function POST(request: Request) {
       circle_id: profile?.circle_id ?? "circle_1",
       event_name: "activity_logged",
       metadata: {
-        commitment_id: commitmentId,
-        local_date: localDate,
+        commitment_id: commitment.id,
+        local_date: targetDate,
         status: finalStatus,
         is_edit: Boolean(existing),
       },
     });
   }
 
-  return NextResponse.json({ ok: true, log: saved });
+  // Immediately evaluate daily summary, XP, and instant idempotent streak advancement
+  const state = await reconcileDailyState(
+    supabase,
+    user.id,
+    currentLocalDate,
+    localHour,
+    targetDate
+  );
+
+  return NextResponse.json({
+    ok: true,
+    log: saved,
+    justCompletedDay: state.justCompletedDay,
+    milestoneHit: state.milestoneHit,
+    todaySummary: state.todaySummary,
+    streak: state.streak,
+  });
 }

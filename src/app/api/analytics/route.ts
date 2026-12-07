@@ -2,13 +2,13 @@ import { NextResponse } from "next/server";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { defaultTitleForType } from "@/lib/activities";
 import {
-  computeOverallDailyCounter,
   dayOfWeekForIsoDate,
   isCompletedStatus,
   shiftIsoDate,
   type ActivityLogRecord,
   type CommitmentRecord,
 } from "@/lib/habit-metrics";
+import type { DailySummaryRow, UserStreakRow } from "@/lib/gamification";
 
 export async function GET(request: Request) {
   const supabase = await createServerSupabaseClient();
@@ -24,7 +24,12 @@ export async function GET(request: Request) {
   const todayIso =
     searchParams.get("date") || new Date().toISOString().slice(0, 10);
 
-  const [{ data: rawCommitments }, { data: rawLogs }] = await Promise.all([
+  const [
+    { data: rawCommitments },
+    { data: rawLogs },
+    { data: rawSummaries },
+    { data: rawStreak },
+  ] = await Promise.all([
     supabase
       .from("commitments")
       .select("*")
@@ -37,12 +42,26 @@ export async function GET(request: Request) {
       )
       .eq("user_id", user.id)
       .order("local_date", { ascending: false }),
+    supabase
+      .from("daily_summaries")
+      .select("*")
+      .eq("user_id", user.id)
+      .gte("local_date", shiftIsoDate(todayIso, -60))
+      .order("local_date", { ascending: false }),
+    supabase
+      .from("user_streaks")
+      .select("*")
+      .eq("user_id", user.id)
+      .maybeSingle(),
   ]);
 
-  const commitments: CommitmentRecord[] = (rawCommitments ?? []).map((c) => {
-    const rec = c as CommitmentRecord;
+  const commitments: (CommitmentRecord & { tier: string })[] = (
+    rawCommitments ?? []
+  ).map((c) => {
+    const rec = c as CommitmentRecord & { tier?: string };
     return {
       ...rec,
+      tier: rec.tier === "BONUS" ? "BONUS" : "CORE",
       title: rec.title || defaultTitleForType(rec.activity_type),
       tracking_method: rec.tracking_method || "duration",
       daily_target:
@@ -54,8 +73,13 @@ export async function GET(request: Request) {
 
   const logs: ActivityLogRecord[] = (rawLogs ?? []).map((l) => ({
     ...l,
-    amount: l.amount !== null && l.amount !== undefined ? Number(l.amount) : null,
+    amount:
+      l.amount !== null && l.amount !== undefined ? Number(l.amount) : null,
   }));
+
+  const summaries = (rawSummaries ?? []) as DailySummaryRow[];
+  const summaryByDate = new Map(summaries.map((s) => [s.local_date, s]));
+  const streak = (rawStreak as UserStreakRow | null) ?? null;
 
   const completedLogs = logs.filter((l) => isCompletedStatus(l.status));
   const uniqueActiveDays = new Set(completedLogs.map((l) => l.local_date));
@@ -64,63 +88,64 @@ export async function GET(request: Request) {
     0
   );
 
-  const dailyCounter = computeOverallDailyCounter(commitments, logs, todayIso);
-
   const logByKey = new Map<string, ActivityLogRecord>();
   for (const l of logs) {
     logByKey.set(`${l.commitment_id}:${l.local_date}`, l);
   }
 
-  // 28-day heatmap (oldest -> newest)
+  // 28-day History Grid using authoritative daily_summaries (Honest History: COMPLETED vs RECOVERED vs PARTIAL vs REST_DAY vs MISSED)
   const heatmap28d = [];
   const activeCommitments = commitments.filter((c) => c.active);
   for (let offset = -27; offset <= 0; offset += 1) {
     const iso = shiftIsoDate(todayIso, offset);
     const dow = dayOfWeekForIsoDate(iso);
-    const due = activeCommitments.filter(
-      (c) =>
-        c.created_at.slice(0, 10) <= iso &&
-        (c.scheduled_days ?? []).includes(dow)
-    );
-    let completedDue = 0;
-    for (const c of due) {
-      if (isCompletedStatus(logByKey.get(`${c.id}:${iso}`)?.status)) {
-        completedDue += 1;
-      }
-    }
-    let anyCompleted = 0;
-    for (const c of commitments) {
-      if (isCompletedStatus(logByKey.get(`${c.id}:${iso}`)?.status)) {
-        anyCompleted += 1;
-      }
-    }
+    const s = summaryByDate.get(iso);
 
-    const ratio =
-      due.length > 0 ? completedDue / due.length : anyCompleted > 0 ? 1 : 0;
-    const status =
-      due.length === 0
-        ? anyCompleted > 0
-          ? "complete"
-          : "rest"
-        : completedDue === due.length
-          ? "complete"
-          : completedDue > 0
-            ? "partial"
+    if (s) {
+      const tileStatus =
+        s.status === "COMPLETED"
+          ? ("COMPLETED" as const)
+          : s.status === "RECOVERED"
+            ? ("RECOVERED" as const)
+            : s.status === "REST_DAY"
+              ? ("REST_DAY" as const)
+              : s.status === "MISSED"
+                ? s.completed_core_count > 0
+                  ? ("PARTIAL" as const)
+                  : ("MISSED" as const)
+                : s.completed_core_count > 0
+                  ? ("PARTIAL" as const)
+                  : ("PENDING" as const);
+
+      heatmap28d.push({
+        date: iso,
+        dow,
+        dueCount: s.required_core_count,
+        completedCount: s.completed_core_count,
+        xpEarned: s.xp_earned,
+        status: tileStatus,
+      });
+    } else {
+      const anyCompleted = commitments.filter((c) =>
+        isCompletedStatus(logByKey.get(`${c.id}:${iso}`)?.status)
+      ).length;
+      heatmap28d.push({
+        date: iso,
+        dow,
+        dueCount: 0,
+        completedCount: anyCompleted,
+        xpEarned: 0,
+        status:
+          anyCompleted > 0
+            ? ("COMPLETED" as const)
             : iso === todayIso
-              ? "pending"
-              : "missed";
-
-    heatmap28d.push({
-      date: iso,
-      dow,
-      dueCount: due.length,
-      completedCount: Math.max(completedDue, anyCompleted),
-      ratio,
-      status,
-    });
+              ? ("PENDING" as const)
+              : ("REST_DAY" as const),
+      });
+    }
   }
 
-  // 30-day overall consistency across active commitments
+  // 30-day consistency across active commitments
   let scheduled30dTotal = 0;
   let completed30dTotal = 0;
   for (let offset = -29; offset <= 0; offset += 1) {
@@ -139,25 +164,18 @@ export async function GET(request: Request) {
     }
   }
 
-  // Weekly trend over last 4 weeks
+  // Weekly trend over last 4 weeks (sessions + XP)
   const weeklyTrend = [3, 2, 1, 0].map((weeksAgo) => {
     const endOffset = -(weeksAgo * 7);
     const startOffset = endOffset - 6;
     let completed = 0;
-    let scheduled = 0;
+    let xp = 0;
     for (let offset = startOffset; offset <= endOffset; offset += 1) {
       const iso = shiftIsoDate(todayIso, offset);
-      const dow = dayOfWeekForIsoDate(iso);
+      xp += summaryByDate.get(iso)?.xp_earned ?? 0;
       for (const c of commitments) {
         if (isCompletedStatus(logByKey.get(`${c.id}:${iso}`)?.status)) {
           completed += 1;
-        }
-        if (
-          c.active &&
-          c.created_at.slice(0, 10) <= iso &&
-          (c.scheduled_days ?? []).includes(dow)
-        ) {
-          scheduled += 1;
         }
       }
     }
@@ -169,8 +187,7 @@ export async function GET(request: Request) {
             ? "Last wk"
             : `${weeksAgo}w ago`,
       completed,
-      scheduled,
-      rate: scheduled > 0 ? Math.min(1, completed / scheduled) : 0,
+      xp,
     };
   });
 
@@ -208,8 +225,7 @@ export async function GET(request: Request) {
       }
     }
 
-    // Per-activity rest-day-safe streak
-    let streak = 0;
+    let activityStreak = 0;
     for (let offset = 0; offset >= -59; offset -= 1) {
       const iso = shiftIsoDate(todayIso, offset);
       if (iso < c.created_at.slice(0, 10)) break;
@@ -217,12 +233,12 @@ export async function GET(request: Request) {
       const isScheduled = (c.scheduled_days ?? []).includes(dow);
       const done = isCompletedStatus(logByKey.get(`${c.id}:${iso}`)?.status);
       if (!isScheduled) {
-        if (done) streak += 1;
+        if (done) activityStreak += 1;
         continue;
       }
       if (offset === 0 && !done) continue;
       if (done) {
-        streak += 1;
+        activityStreak += 1;
       } else {
         break;
       }
@@ -232,12 +248,13 @@ export async function GET(request: Request) {
       id: c.id,
       activityType: c.activity_type,
       title: c.title || defaultTitleForType(c.activity_type),
+      tier: c.tier,
       active: c.active,
       trackingMethod: c.tracking_method || "duration",
       dailyTarget: c.daily_target,
       targetUnit: c.target_unit,
       totalCompletedDays: cCompleted.length,
-      currentStreak: streak,
+      currentStreak: activityStreak,
       scheduled30d,
       completed30d,
       consistency30d:
@@ -258,8 +275,10 @@ export async function GET(request: Request) {
       authenticated: true,
       todayIso,
       overview: {
-        currentStreak: dailyCounter.currentStreak,
-        bestStreak: dailyCounter.bestStreak,
+        currentStreak: streak?.current_streak ?? 0,
+        bestStreak: streak?.longest_streak ?? 0,
+        totalXp: streak?.total_xp ?? 0,
+        streakState: streak?.streak_state ?? "ACTIVE",
         totalSessionsCompleted: completedLogs.length,
         totalActiveDays: uniqueActiveDays.size,
         totalActiveMinutes,
