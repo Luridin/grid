@@ -238,19 +238,21 @@ export function ActivityFormModal({
     }
   }
 
-  async function handleArchive() {
+  async function handleArchive(force = false) {
     if (!editing) return;
     const ok = window.confirm(
-      `Remove "${editing.title}" from Today? If it's locked for today's streak, removal takes effect tomorrow (T+1 Lock). Past analytics stay preserved.`
+      force
+        ? `Force-remove "${editing.title}" right now? If you have an active streak, removing an established Core habit resets your current streak. Past analytics stay preserved.`
+        : `Remove "${editing.title}" from Today? Past analytics stay preserved.`
     );
     if (!ok) return;
 
     setArchiving(true);
     try {
-      const res = await fetch(
-        `/api/commitments/${editing.id}?date=${encodeURIComponent(localDate)}`,
-        { method: "DELETE" }
-      );
+      const qs = `?date=${encodeURIComponent(localDate)}${force ? "&force=1" : ""}`;
+      const res = await fetch(`/api/commitments/${editing.id}${qs}`, {
+        method: "DELETE",
+      });
       const data = (await res.json()) as { error?: string; message?: string };
       if (res.ok) {
         await onSaved(data.message);
@@ -592,19 +594,31 @@ export function ActivityFormModal({
             </button>
 
             {editing && (
-              <button
-                type="button"
-                disabled={archiving}
-                onClick={() => void handleArchive()}
-                className="w-full py-2.5 rounded-xl border border-red-200 bg-red-50/60 text-red-700 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-300 text-xs font-medium inline-flex items-center justify-center gap-1.5 disabled:opacity-50"
-              >
-                {archiving ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                ) : (
-                  <Trash2 className="w-3.5 h-3.5" />
+              <div className="space-y-2">
+                <button
+                  type="button"
+                  disabled={archiving}
+                  onClick={() => void handleArchive(false)}
+                  className="w-full py-2.5 rounded-xl border border-red-200 bg-red-50/60 text-red-700 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-300 text-xs font-medium inline-flex items-center justify-center gap-1.5 disabled:opacity-50"
+                >
+                  {archiving ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Trash2 className="w-3.5 h-3.5" />
+                  )}
+                  Remove from Today (keeps analytics history)
+                </button>
+                {editing.pending_changes?.active === false && (
+                  <button
+                    type="button"
+                    disabled={archiving}
+                    onClick={() => void handleArchive(true)}
+                    className="w-full py-2 rounded-xl text-[11px] font-medium text-red-600 dark:text-red-400 hover:underline disabled:opacity-50"
+                  >
+                    Remove immediately instead (resets active streak)
+                  </button>
                 )}
-                Remove from Today (keeps analytics history)
-              </button>
+              </div>
             )}
           </form>
         )}

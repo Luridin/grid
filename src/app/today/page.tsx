@@ -15,10 +15,12 @@ import {
   Lock,
   Minus,
   Plus,
+  RotateCcw,
   Settings2,
   Share2,
   ShieldCheck,
   Sparkles,
+  Trash2,
   X,
 } from "lucide-react";
 import { AuthGate } from "@/components/AuthGate";
@@ -193,6 +195,8 @@ export default function TodayPage() {
     {}
   );
   const [savingId, setSavingId] = useState<string | null>(null);
+  const [removingId, setRemovingId] = useState<string | null>(null);
+  const [resettingAll, setResettingAll] = useState(false);
   const [recovering, setRecovering] = useState(false);
   const [sharedIds, setSharedIds] = useState<Record<string, boolean>>({});
   const [nudgeSentTo, setNudgeSentTo] = useState<string | null>(null);
@@ -467,6 +471,70 @@ export default function TodayPage() {
     }
   }
 
+  async function removeActivity(c: EditableCommitment) {
+    if (!localDate) return;
+    const force = c.pending_changes?.active === false;
+    const confirmed = window.confirm(
+      force
+        ? `Remove "${c.title}" immediately? If you have an active streak, removing an established Core habit resets it. Past analytics stay preserved.`
+        : `Remove "${c.title}" from Today? Past analytics stay preserved.`
+    );
+    if (!confirmed) return;
+
+    setRemovingId(c.id);
+    setFeedback(null);
+    setInfoNotice(null);
+    try {
+      const qs = `?date=${encodeURIComponent(localDate)}${force ? "&force=1" : ""}`;
+      const res = await fetch(`/api/commitments/${c.id}${qs}`, {
+        method: "DELETE",
+      });
+      const data = (await res.json()) as { error?: string; message?: string };
+      if (!res.ok) {
+        setFeedback(data.error || "Could not remove activity.");
+      } else {
+        if (data.message) setInfoNotice(data.message);
+        setAnalyticsRefreshKey((k) => k + 1);
+        await loadToday(localDate, localHour);
+      }
+    } finally {
+      setRemovingId(null);
+    }
+  }
+
+  async function resetAllActivities() {
+    if (!localDate) return;
+    const confirmed = window.confirm(
+      "Reset and clear ALL active Core & Bonus activities? Your current streak will reset to 0, while past logs remain in Analytics."
+    );
+    if (!confirmed) return;
+
+    setResettingAll(true);
+    setFeedback(null);
+    setInfoNotice(null);
+    try {
+      const res = await fetch("/api/commitments/reset", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ localDate }),
+      });
+      const data = (await res.json()) as { error?: string; message?: string };
+      if (!res.ok) {
+        setFeedback(data.error || "Could not reset activities.");
+      } else {
+        setCelebration(null);
+        setInfoNotice(
+          data.message ||
+            "All activities cleared. Tap + Activity to start fresh."
+        );
+        setAnalyticsRefreshKey((k) => k + 1);
+        await loadToday(localDate, localHour);
+      }
+    } finally {
+      setResettingAll(false);
+    }
+  }
+
   if (loading) {
     return (
       <div className="flex-1 flex items-center justify-center py-20 text-xs text-muted gap-2">
@@ -599,6 +667,20 @@ export default function TodayPage() {
               className="p-1.5 text-muted hover:text-foreground rounded-lg transition"
             >
               <Settings2 className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              disabled={removingId === c.id}
+              aria-label={`Remove ${c.title}`}
+              title={`Remove ${c.title}`}
+              onClick={() => void removeActivity(c)}
+              className="p-1.5 text-muted hover:text-red-600 disabled:opacity-40 rounded-lg transition"
+            >
+              {removingId === c.id ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <Trash2 className="w-4 h-4" />
+              )}
             </button>
           </div>
         </div>
@@ -1202,6 +1284,25 @@ export default function TodayPage() {
                   </span>
                 </div>
                 {bonusCommitments.map(renderActivityCard)}
+              </div>
+            )}
+
+            {/* Reset & Clear All Activities */}
+            {commitments.length > 0 && (
+              <div className="pt-1">
+                <button
+                  type="button"
+                  disabled={resettingAll}
+                  onClick={() => void resetAllActivities()}
+                  className="w-full py-2.5 px-3 rounded-2xl border border-red-200 bg-red-50/50 text-red-700 dark:border-red-900/60 dark:bg-red-950/30 dark:text-red-300 text-xs font-medium inline-flex items-center justify-center gap-2 hover:bg-red-50 dark:hover:bg-red-950/50 disabled:opacity-50 transition"
+                >
+                  {resettingAll ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <RotateCcw className="w-3.5 h-3.5" />
+                  )}
+                  Reset &amp; clear all activities
+                </button>
               </div>
             )}
 
