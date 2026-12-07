@@ -32,9 +32,9 @@ function MobileShellContent({ children }: { children: React.ReactNode }) {
       {!hideNav && (
         <nav
           aria-label="Primary navigation"
-          className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-[430px] bg-surface/95 backdrop-blur-md border-t border-border pb-safe pt-2 px-2 z-40"
+          className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-[430px] bg-surface/95 backdrop-blur-md border-t-2 border-border pb-safe pt-2 px-2 z-40"
         >
-          <ul className="grid grid-cols-5 gap-0.5">
+          <ul className="grid grid-cols-5 gap-1">
             {NAV_ITEMS.map(({ href, label, icon: Icon }) => {
               const active =
                 href === "/" ? pathname === "/" : pathname.startsWith(href);
@@ -43,17 +43,17 @@ function MobileShellContent({ children }: { children: React.ReactNode }) {
                 <li key={href}>
                   <Link
                     href={href}
-                    className={`flex flex-col items-center justify-center gap-1 py-1.5 rounded-xl transition-colors ${
+                    className={`flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-xl border-2 transition-all active:scale-95 ${
                       active
-                        ? "text-foreground font-semibold"
-                        : "text-muted hover:text-foreground"
+                        ? "bg-grid-blue-soft/80 border-grid-blue/35 text-grid-blue font-bold"
+                        : "border-transparent text-muted hover:text-foreground"
                     }`}
                   >
                     <Icon
                       className="w-5 h-5"
-                      strokeWidth={active ? 2.25 : 1.75}
+                      strokeWidth={active ? 2.4 : 1.85}
                     />
-                    <span className="text-[11px] tracking-tight">{label}</span>
+                    <span className="text-[10px] tracking-tight">{label}</span>
                   </Link>
                 </li>
               );

@@ -116,6 +116,37 @@ function getLocalDayOfWeek() {
 }
 
 /**
+ * Quick tactile pop + subtle ascending chime for individual habit completions.
+ */
+function triggerHabitPopFeedback() {
+  try {
+    if (typeof navigator !== "undefined" && "vibrate" in navigator) {
+      navigator.vibrate(12);
+    }
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext })
+        .webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = "triangle";
+    osc.frequency.setValueAtTime(587.33, ctx.currentTime); // D5
+    osc.frequency.exponentialRampToValueAtTime(880, ctx.currentTime + 0.09); // A5
+    gain.gain.setValueAtTime(0.001, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.06, ctx.currentTime + 0.015);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.16);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(ctx.currentTime);
+    osc.stop(ctx.currentTime + 0.18);
+  } catch {
+    // Ignore audio/haptics errors
+  }
+}
+
+/**
  * Subtle synthesized celebration chime + mobile haptic snap when hitting 100% Perfect Day.
  */
 function triggerCelebrationFeedback() {
@@ -222,7 +253,10 @@ export default function TodayPage() {
   const [infoNotice, setInfoNotice] = useState<string | null>(null);
   const [analyticsRefreshKey, setAnalyticsRefreshKey] = useState(0);
 
-  // Instant Perfect Day / Milestone celebration banner
+  // Instant Perfect Day / Milestone celebration banner + floating XP toast
+  const [xpToast, setXpToast] = useState<{ id: number; label: string } | null>(
+    null
+  );
   const [celebration, setCelebration] = useState<{
     streakCount: number;
     milestone: number | null;
@@ -395,10 +429,17 @@ export default function TodayPage() {
         }
         if (data.justCompletedDay) {
           triggerCelebrationFeedback();
+          setXpToast({ id: Date.now(), label: "+25 XP Perfect Day!" });
           setCelebration({
             streakCount: data.streak?.current_streak ?? 1,
             milestone: data.milestoneHit ?? null,
             shared: false,
+          });
+        } else if (status === "completed") {
+          triggerHabitPopFeedback();
+          setXpToast({
+            id: Date.now(),
+            label: `+${commitment.tier === "CORE" ? 10 : 5} XP`,
           });
         }
         await loadToday(localDate, localHour);
@@ -672,8 +713,8 @@ export default function TodayPage() {
     return (
       <section
         key={c.id}
-        className={`bg-surface border rounded-2xl p-4 space-y-3 transition ${
-          isCompleted ? "border-grid-blue/40" : "border-border"
+        className={`duo-card p-4 space-y-3 transition ${
+          isCompleted ? "!border-grid-blue/50" : ""
         }`}
       >
         <div className="flex items-start justify-between gap-2">
@@ -846,9 +887,9 @@ export default function TodayPage() {
             </div>
 
             {lockedTarget > 0 && (
-              <div className="h-1.5 w-full rounded-full bg-surface-muted overflow-hidden">
+              <div className="duo-bar-track !h-2.5">
                 <div
-                  className="h-full bg-grid-blue rounded-full transition-all"
+                  className="duo-bar-fill"
                   style={{ width: `${amountPct}%` }}
                 />
               </div>
@@ -859,7 +900,7 @@ export default function TodayPage() {
                 type="button"
                 disabled={isBusy || currentAmount <= 0}
                 onClick={() => void adjustAmount(c, -stepInc)}
-                className="px-3 py-2 rounded-xl border border-border bg-background text-xs font-mono font-medium inline-flex items-center gap-1 disabled:opacity-40 active:scale-95 transition"
+                className="duo-btn-outline px-3 py-2 text-xs font-mono inline-flex items-center gap-1 disabled:opacity-40"
               >
                 <Minus className="w-3 h-3" />
                 {stepInc}
@@ -868,12 +909,12 @@ export default function TodayPage() {
                 type="button"
                 disabled={isBusy}
                 onClick={() => void adjustAmount(c, stepInc)}
-                className="flex-1 py-2 rounded-xl bg-grid-blue text-white text-xs font-mono font-medium inline-flex items-center justify-center gap-1 disabled:opacity-50 active:scale-95 transition"
+                className="duo-btn-blue flex-1 py-2 text-xs font-mono inline-flex items-center justify-center gap-1 disabled:opacity-50"
               >
                 {isBusy ? (
                   <Loader2 className="w-3.5 h-3.5 animate-spin" />
                 ) : (
-                  <Plus className="w-3.5 h-3.5" />
+                  <Plus className="w-3.5 h-3.5" strokeWidth={2.5} />
                 )}
                 {stepInc} {c.target_unit || ""}
               </button>
@@ -960,7 +1001,7 @@ export default function TodayPage() {
                       : lockedTarget || null,
                   });
                 }}
-                className="flex-1 py-2 rounded-xl bg-grid-blue text-white text-xs font-medium inline-flex items-center justify-center gap-1.5 disabled:opacity-50 active:scale-[0.98] transition"
+                className="duo-btn-blue flex-1 py-2.5 text-xs uppercase tracking-wide inline-flex items-center justify-center gap-1.5 disabled:opacity-50"
               >
                 {isBusy && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                 Log done
@@ -970,7 +1011,7 @@ export default function TodayPage() {
                   type="button"
                   disabled={isBusy || !canRescheduleStrength}
                   onClick={() => void rescheduleStrength(c)}
-                  className="px-3 py-2 rounded-xl border border-border bg-background text-foreground text-xs font-medium inline-flex items-center justify-center gap-1 disabled:opacity-40"
+                  className="duo-btn-outline px-3 py-2 text-xs inline-flex items-center justify-center gap-1 disabled:opacity-40"
                 >
                   <CalendarClock className="w-3.5 h-3.5" />
                   {canRescheduleStrength ? "Move +1d" : "Used 1/wk"}
@@ -984,12 +1025,12 @@ export default function TodayPage() {
               type="button"
               disabled={isBusy}
               onClick={() => void saveActivityLog(c, "completed")}
-              className="flex-1 py-2 rounded-xl bg-grid-blue text-white text-xs font-medium inline-flex items-center justify-center gap-1.5 disabled:opacity-50 active:scale-[0.98] transition"
+              className="duo-btn-blue flex-1 py-2.5 text-xs uppercase tracking-wide inline-flex items-center justify-center gap-1.5 disabled:opacity-50"
             >
               {isBusy ? (
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
               ) : (
-                <Check className="w-3.5 h-3.5" />
+                <Check className="w-4 h-4" strokeWidth={2.75} />
               )}
               Mark done
             </button>
@@ -998,7 +1039,7 @@ export default function TodayPage() {
                 type="button"
                 disabled={isBusy || !canRescheduleStrength}
                 onClick={() => void rescheduleStrength(c)}
-                className="px-3 py-2 rounded-xl border border-border bg-background text-foreground text-xs font-medium inline-flex items-center justify-center gap-1 disabled:opacity-40"
+                className="duo-btn-outline px-3 py-2 text-xs inline-flex items-center justify-center gap-1 disabled:opacity-40"
               >
                 <CalendarClock className="w-3.5 h-3.5" />
                 {canRescheduleStrength ? "Move +1d (1/wk)" : "1/wk used"}
@@ -1027,9 +1068,9 @@ export default function TodayPage() {
               setEditingCommitment(null);
               setModalOpen(true);
             }}
-            className="inline-flex items-center gap-1.5 rounded-full bg-foreground text-background text-xs font-medium px-3.5 py-2 active:scale-95 transition"
+            className="duo-btn-dark inline-flex items-center gap-1.5 text-xs px-3.5 py-2"
           >
-            <Plus className="w-3.5 h-3.5" />
+            <Plus className="w-3.5 h-3.5" strokeWidth={2.5} />
             Activity
           </button>
         </div>
@@ -1200,14 +1241,14 @@ export default function TodayPage() {
             )}
 
             {/* The "Grid Fill" Daily Counter Card */}
-            <section className="bg-surface border border-border rounded-2xl p-4 space-y-4">
+            <section className="duo-card p-4 space-y-3.5">
               <div className="flex items-center justify-between gap-3">
                 <div className="flex items-center gap-3.5">
                   {/* Proportional Grid Fill Tile (snaps to solid Grid Blue at 100%) */}
                   <div
-                    className={`w-14 h-14 rounded-2xl border p-1.5 flex flex-col justify-end overflow-hidden transition-all duration-300 ${
+                    className={`w-14 h-14 rounded-2xl border-2 p-1.5 flex flex-col justify-end overflow-hidden transition-all duration-300 ${
                       isPerfectDay
-                        ? "bg-grid-blue border-grid-blue scale-105 shadow-[0_0_20px_rgba(37,99,235,0.35)]"
+                        ? "bg-grid-blue border-grid-blue animate-tile-pop shadow-[0_0_20px_rgba(37,99,235,0.38)]"
                         : isRestDay
                           ? "bg-transparent border-dashed border-border items-center justify-center"
                           : "bg-surface-muted border-border"
@@ -1269,21 +1310,33 @@ export default function TodayPage() {
 
                 {/* Streak Pill */}
                 <div
-                  className={`flex flex-col items-end gap-0.5 rounded-2xl border px-3 py-2 ${
+                  className={`flex flex-col items-end gap-0.5 rounded-2xl border-2 border-b-4 px-3 py-2 ${
                     isAtRisk
                       ? "bg-warn-soft border-warn/40 text-warn"
-                      : "bg-grid-blue-soft border-grid-blue/30 text-grid-blue"
+                      : isPerfectDay
+                        ? "bg-grid-blue border-[#1d4ed8] text-white"
+                        : "bg-grid-blue-soft border-grid-blue/30 text-grid-blue"
                   }`}
                 >
                   <span className="inline-flex items-center gap-1 font-mono text-base font-bold leading-none">
                     <Flame className="w-4 h-4" />
                     {streak?.current_streak ?? 0}
                   </span>
-                  <span className="text-[10px] font-medium">
+                  <span className="text-[10px] font-semibold">
                     {isAtRisk ? "At risk" : "day streak"}
                   </span>
                 </div>
               </div>
+
+              {/* Glossy Duolingo-style Daily Progress Bar */}
+              {!isRestDay && (
+                <div className="duo-bar-track">
+                  <div
+                    className="duo-bar-fill"
+                    style={{ width: `${completionPct}%` }}
+                  />
+                </div>
+              )}
 
               {/* 7-Day Honest History Strip */}
               {last7Days.length > 0 && (
@@ -1463,6 +1516,18 @@ export default function TodayPage() {
           </>
         )}
       </div>
+
+      {/* Floating Duolingo-style XP Pop Toast */}
+      {xpToast && (
+        <div
+          key={xpToast.id}
+          onAnimationEnd={() => setXpToast(null)}
+          className="animate-xp-pop pointer-events-none fixed bottom-28 left-1/2 z-50 rounded-full bg-grid-blue text-white border-2 border-[#1d4ed8] px-4 py-1.5 text-xs font-mono font-bold shadow-lg inline-flex items-center gap-1.5"
+        >
+          <Sparkles className="w-3.5 h-3.5" />
+          {xpToast.label}
+        </div>
+      )}
 
       {modalOpen && (
         <ActivityFormModal

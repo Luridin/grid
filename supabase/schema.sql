@@ -100,14 +100,18 @@ CREATE TABLE IF NOT EXISTS public.commitments (
   user_id uuid NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
   activity_type text NOT NULL
     CHECK (activity_type IN ('resistance_training', 'sunlight', 'water', 'step_counter', 'meditation', 'custom')),
-  title text NOT NULL DEFAULT 'Resistance Training',
+  title text NOT NULL DEFAULT 'Strength Training',
   tracking_method text NOT NULL DEFAULT 'checkbox'
     CHECK (tracking_method IN ('checkbox', 'duration', 'quantity', 'counter')),
+  tier text NOT NULL DEFAULT 'CORE'
+    CHECK (tier IN ('CORE', 'BONUS')),
   -- ISO/JS weekday integers 0 (Sun) .. 6 (Sat)
   scheduled_days smallint[] NOT NULL DEFAULT ARRAY[1, 3, 5]::smallint[],
   daily_target numeric,
   target_unit text,
   step_increment numeric NOT NULL DEFAULT 1,
+  effective_from_date date,
+  pending_changes jsonb,
   active boolean NOT NULL DEFAULT true,
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now()
@@ -543,7 +547,99 @@ CREATE POLICY "post_media_delete_own_folder" ON storage.objects
   );
 
 -- -----------------------------------------------------------------------------
--- 12. FOUNDER SEED EXAMPLE (Run once manually to mint your own root invite)
+-- 12. DAILY SUMMARIES & LIVE USER STREAKS (Synced with Migrations 003 & 004)
+-- -----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS public.daily_summaries (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+  local_date date NOT NULL,
+  required_core_count integer NOT NULL DEFAULT 0,
+  completed_core_count integer NOT NULL DEFAULT 0,
+  completed_bonus_count integer NOT NULL DEFAULT 0,
+  locked_core_ids uuid[] NOT NULL DEFAULT ARRAY[]::uuid[],
+  locked_targets jsonb NOT NULL DEFAULT '{}'::jsonb,
+  status text NOT NULL DEFAULT 'PENDING'
+    CHECK (status IN ('PENDING', 'COMPLETED', 'REST_DAY', 'MISSED', 'RECOVERED')),
+  xp_earned integer NOT NULL DEFAULT 0,
+  streak_count_snapshot integer NOT NULL DEFAULT 0,
+  completed_at_utc timestamptz,
+  recovered_at_utc timestamptz,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT daily_summaries_unique_user_date UNIQUE (user_id, local_date)
+);
+
+CREATE INDEX IF NOT EXISTS idx_daily_summaries_user_date
+  ON public.daily_summaries (user_id, local_date DESC);
+
+CREATE TABLE IF NOT EXISTS public.user_streaks (
+  user_id uuid PRIMARY KEY REFERENCES public.profiles(id) ON DELETE CASCADE,
+  current_streak integer NOT NULL DEFAULT 0,
+  longest_streak integer NOT NULL DEFAULT 0,
+  total_xp integer NOT NULL DEFAULT 0,
+  today_status text NOT NULL DEFAULT 'PENDING'
+    CHECK (today_status IN ('PENDING', 'COMPLETED', 'REST_DAY', 'RECOVERY_WINDOW')),
+  last_completed_date date,
+  streak_state text NOT NULL DEFAULT 'ACTIVE'
+    CHECK (streak_state IN ('ACTIVE', 'FROZEN_AT_RISK', 'RESET')),
+  at_risk_date date,
+  recovery_window_expires_at_utc timestamptz,
+  last_reschedule_week text,
+  last_forgot_override_month text,
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+ALTER TABLE public.daily_summaries ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.user_streaks ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY "daily_summaries_owner_all" ON public.daily_summaries
+  FOR ALL TO authenticated
+  USING (user_id = auth.uid())
+  WITH CHECK (user_id = auth.uid());
+
+CREATE POLICY "user_streaks_select_self_or_friends" ON public.user_streaks
+  FOR SELECT TO authenticated
+  USING (
+    user_id = auth.uid()
+    OR (
+      public.are_connected(user_id, auth.uid())
+      AND EXISTS (
+        SELECT 1
+        FROM public.profiles p
+        WHERE p.id = user_streaks.user_id
+          AND p.subscription_status <> 'expired'
+      )
+    )
+  );
+
+CREATE POLICY "user_streaks_write_owner" ON public.user_streaks
+  FOR INSERT TO authenticated
+  WITH CHECK (user_id = auth.uid());
+
+CREATE POLICY "user_streaks_update_owner" ON public.user_streaks
+  FOR UPDATE TO authenticated
+  USING (user_id = auth.uid())
+  WITH CHECK (user_id = auth.uid());
+
+CREATE POLICY "user_streaks_delete_owner" ON public.user_streaks
+  FOR DELETE TO authenticated
+  USING (user_id = auth.uid());
+
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1
+    FROM pg_publication_tables
+    WHERE pubname = 'supabase_realtime'
+      AND schemaname = 'public'
+      AND tablename = 'user_streaks'
+  ) THEN
+    ALTER PUBLICATION supabase_realtime ADD TABLE public.user_streaks;
+  END IF;
+END $$;
+
+-- -----------------------------------------------------------------------------
+-- 13. FOUNDER SEED EXAMPLE (Run once manually to mint your own root invite)
 -- -----------------------------------------------------------------------------
 -- INSERT INTO public.invites (code, inviter_id, circle_id, status, expires_at)
 -- VALUES ('GRID-FOUNDER-001', NULL, 'circle_1', 'reserved', now() + interval '30 days');

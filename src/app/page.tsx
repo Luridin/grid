@@ -519,9 +519,9 @@ export default function FeedPage() {
           <button
             type="button"
             onClick={() => setComposerOpen(true)}
-            className="inline-flex items-center gap-1.5 rounded-full bg-foreground text-background text-xs font-medium px-3.5 py-2 active:scale-95 transition"
+            className="duo-btn-dark inline-flex items-center gap-1.5 text-xs px-3.5 py-2"
           >
-            <Plus className="w-3.5 h-3.5" />
+            <Plus className="w-3.5 h-3.5" strokeWidth={2.5} />
             Post
           </button>
         </div>
@@ -592,7 +592,7 @@ export default function FeedPage() {
                   activePost && (
                     <article
                       key={activePost.id}
-                      className="bg-surface border border-border rounded-3xl overflow-hidden flex flex-col min-h-[430px] max-h-[calc(100dvh-175px)] shadow-[0_8px_30px_rgba(20,20,19,0.06)]"
+                      className="bg-surface border-2 border-border border-b-4 rounded-3xl overflow-hidden flex flex-col min-h-[430px] max-h-[calc(100dvh-175px)] shadow-[0_8px_24px_rgba(20,20,19,0.07)]"
                     >
                       {/* Card Header */}
                       <div className="px-4 pt-4 pb-3 flex items-center justify-between border-b border-border/60 shrink-0">
@@ -773,7 +773,7 @@ export default function FeedPage() {
             <button
               type="submit"
               disabled={publishing}
-              className="w-full py-3 rounded-xl bg-foreground text-background text-sm font-medium inline-flex items-center justify-center gap-2 disabled:opacity-50 active:scale-[0.99] transition"
+              className="duo-btn-blue w-full py-3 text-sm inline-flex items-center justify-center gap-2 disabled:opacity-50"
             >
               {publishing && <Loader2 className="w-4 h-4 animate-spin" />}
               Post

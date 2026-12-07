@@ -10,10 +10,12 @@
   --surface-muted: #f3f1ec;
   --foreground: #141413;
   --muted: #6b6861;
-  --border: #e6e3dc;
+  --border: #e2dfd7;
+  --border-lip: #d0ccc2;
   --accent: #1f4e3d;
   --accent-soft: #e7f0ec;
   --grid-blue: #2563eb;
+  --grid-blue-lip: #1d4ed8;
   --grid-blue-soft: #dbeafe;
   --warn: #9a5b13;
   --warn-soft: #fbf2e4;
@@ -27,10 +29,12 @@ html.dark {
   --surface-muted: #242421;
   --foreground: #f4f2ec;
   --muted: #9e9a90;
-  --border: #2e2e2a;
+  --border: #2f2f2b;
+  --border-lip: #161614;
   --accent: #3f9c78;
   --accent-soft: #162c24;
   --grid-blue: #3b82f6;
+  --grid-blue-lip: #1d4ed8;
   --grid-blue-soft: #172554;
   --warn: #e09a46;
   --warn-soft: #2e2315;
@@ -70,4 +74,135 @@ body {
 
 .pt-safe {
   padding-top: max(0.75rem, env(safe-area-inset-top));
+}
+
+/* ============================================================================
+   Duolingo-inspired Tactile Primitives (Blue, Black, White & Grey Palette)
+   ============================================================================ */
+
+.duo-card {
+  background: var(--surface);
+  border: 2px solid var(--border);
+  border-bottom-width: 4px;
+  border-bottom-color: var(--border-lip);
+  border-radius: 1.25rem;
+}
+
+.duo-btn-blue {
+  background: var(--grid-blue);
+  color: #ffffff;
+  border: 2px solid var(--grid-blue-lip);
+  border-bottom-width: 4px;
+  border-radius: 0.9rem;
+  font-weight: 700;
+  transition: transform 90ms ease, border-bottom-width 90ms ease, filter 120ms ease;
+}
+
+.duo-btn-blue:hover:not(:disabled) {
+  filter: brightness(1.06);
+}
+
+.duo-btn-blue:active:not(:disabled) {
+  transform: translateY(2px);
+  border-bottom-width: 2px;
+}
+
+.duo-btn-dark {
+  background: var(--foreground);
+  color: var(--background);
+  border: 2px solid var(--foreground);
+  border-bottom-width: 4px;
+  border-radius: 0.9rem;
+  font-weight: 700;
+  transition: transform 90ms ease, border-bottom-width 90ms ease, opacity 120ms ease;
+}
+
+.duo-btn-dark:active:not(:disabled) {
+  transform: translateY(2px);
+  border-bottom-width: 2px;
+}
+
+.duo-btn-outline {
+  background: var(--surface);
+  color: var(--foreground);
+  border: 2px solid var(--border);
+  border-bottom-width: 4px;
+  border-bottom-color: var(--border-lip);
+  border-radius: 0.9rem;
+  font-weight: 600;
+  transition: transform 90ms ease, border-bottom-width 90ms ease, background-color 120ms ease;
+}
+
+.duo-btn-outline:active:not(:disabled) {
+  transform: translateY(2px);
+  border-bottom-width: 2px;
+}
+
+/* Signature glossy thick progress bar */
+.duo-bar-track {
+  position: relative;
+  height: 0.875rem;
+  width: 100%;
+  border-radius: 9999px;
+  background: var(--surface-muted);
+  border: 1.5px solid var(--border);
+  overflow: hidden;
+}
+
+.duo-bar-fill {
+  position: relative;
+  height: 100%;
+  border-radius: 9999px;
+  background: var(--grid-blue);
+  transition: width 420ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.duo-bar-fill::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 6px;
+  right: 6px;
+  height: 3.5px;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.35);
+}
+
+@keyframes xp-float {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, 8px) scale(0.85);
+  }
+  18% {
+    opacity: 1;
+    transform: translate(-50%, -6px) scale(1.06);
+  }
+  80% {
+    opacity: 1;
+    transform: translate(-50%, -22px) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -34px) scale(0.96);
+  }
+}
+
+.animate-xp-pop {
+  animation: xp-float 1.35s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes tile-pop {
+  0% {
+    transform: scale(0.92);
+  }
+  50% {
+    transform: scale(1.08);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.animate-tile-pop {
+  animation: tile-pop 340ms cubic-bezier(0.34, 1.56, 0.64, 1);
 }
