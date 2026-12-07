@@ -14,11 +14,15 @@ import {
   X,
 } from "lucide-react";
 import { AuthGate } from "@/components/AuthGate";
+import { useLiveStreaks } from "@/components/LiveStreakProvider";
+import { UserIdentity } from "@/components/UserIdentity";
+import type { LiveStreakBadgeData } from "@/lib/live-streaks";
 
 type FeedResponse = {
   id: string;
   authorId: string;
   authorName: string;
+  authorStreak?: LiveStreakBadgeData;
   body: string;
   createdAt: string;
 };
@@ -28,6 +32,7 @@ type FeedPost = {
   authorId: string;
   authorName: string;
   authorHandle: string;
+  authorStreak?: LiveStreakBadgeData;
   isMine: boolean;
   kind: "photo" | "checkin";
   caption: string;
@@ -45,6 +50,7 @@ type FeedPayload = {
     circle_id: string;
   };
   friendCount?: number;
+  liveStreaks?: Record<string, LiveStreakBadgeData>;
   posts?: FeedPost[];
 };
 
@@ -66,6 +72,7 @@ function formatRelativeTime(iso: string) {
 }
 
 export default function FeedPage() {
+  const { hydrateStreaks } = useLiveStreaks();
   const [loading, setLoading] = useState(true);
   const [authenticated, setAuthenticated] = useState(false);
   const [circleId, setCircleId] = useState("circle_1");
@@ -107,13 +114,16 @@ export default function FeedPage() {
       setAuthenticated(true);
       setCircleId(data.profile?.circle_id ?? "circle_1");
       setFriendCount(data.friendCount ?? 0);
+      if (data.liveStreaks) {
+        hydrateStreaks(data.liveStreaks);
+      }
       const nextPosts = data.posts ?? [];
       setPosts(nextPosts);
       setCurrentIndex((idx) => Math.min(idx, nextPosts.length));
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [hydrateStreaks]);
 
   useEffect(() => {
     void loadFeed();
@@ -590,10 +600,13 @@ export default function FeedPage() {
                           <div className="w-9 h-9 rounded-full bg-surface-muted border border-border flex items-center justify-center text-xs font-semibold">
                             {activePost.authorName[0]?.toUpperCase() || "?"}
                           </div>
-                          <div>
-                            <p className="text-sm font-medium leading-tight">
-                              {activePost.authorName}
-                            </p>
+                          <div className="min-w-0">
+                            <UserIdentity
+                              userId={activePost.authorId}
+                              name={activePost.authorName}
+                              initialStreak={activePost.authorStreak}
+                              size="sm"
+                            />
                             <p className="text-[11px] text-muted">
                               @{activePost.authorHandle} ·{" "}
                               {formatRelativeTime(activePost.createdAt)}
@@ -656,9 +669,14 @@ export default function FeedPage() {
                                 key={reply.id}
                                 className="text-xs leading-relaxed bg-surface-muted/60 rounded-xl px-3 py-2"
                               >
-                                <span className="font-semibold text-foreground mr-1.5">
-                                  {reply.authorName}
-                                </span>
+                                <UserIdentity
+                                  userId={reply.authorId}
+                                  name={reply.authorName}
+                                  initialStreak={reply.authorStreak}
+                                  size="xs"
+                                  inline
+                                  className="mr-1.5"
+                                />
                                 <span className="text-foreground/90">
                                   {reply.body}
                                 </span>

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
+import { fetchLiveStreaksMap } from "@/lib/live-streaks";
 
 export async function GET() {
   const supabase = await createServerSupabaseClient();
@@ -61,6 +62,17 @@ export async function GET() {
     return NextResponse.json({ error: error.message }, { status: 500 });
   }
 
+  // Collect all author & responder IDs to join against live user_streaks (Single Source of Truth)
+  const streakUserIds: string[] = [user.id];
+  for (const post of rawPosts ?? []) {
+    streakUserIds.push(post.author_id);
+    for (const r of post.post_responses ?? []) {
+      streakUserIds.push(r.author_id);
+    }
+  }
+  const streakMap = await fetchLiveStreaksMap(supabase, streakUserIds);
+  const liveStreaks = Object.fromEntries(streakMap.entries());
+
   const posts = (rawPosts ?? []).map((post) => {
     const authorRecord = Array.isArray(post.author)
       ? post.author[0]
@@ -77,6 +89,10 @@ export async function GET() {
           id: r.id,
           authorId: r.author_id,
           authorName: respAuthor?.display_name ?? "Member",
+          authorStreak: streakMap.get(r.author_id) ?? {
+            currentStreak: 0,
+            todayStatus: "PENDING" as const,
+          },
           body: r.body,
           createdAt: r.created_at,
         };
@@ -87,6 +103,10 @@ export async function GET() {
       authorId: post.author_id,
       authorName: authorRecord?.display_name ?? "Member",
       authorHandle: authorRecord?.handle ?? "member",
+      authorStreak: streakMap.get(post.author_id) ?? {
+        currentStreak: 0,
+        todayStatus: "PENDING" as const,
+      },
       isMine: post.author_id === user.id,
       kind: post.kind as "photo" | "checkin",
       caption: post.caption ?? "",
@@ -102,6 +122,7 @@ export async function GET() {
       authenticated: true,
       profile,
       friendCount: friendCount ?? 0,
+      liveStreaks,
       posts,
     },
     { headers: { "Cache-Control": "no-store, private" } }

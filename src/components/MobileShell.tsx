@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { Suspense, useEffect } from "react";
 import { CalendarCheck2, Clock, Grid2x2, UserRound, Users } from "lucide-react";
 import { applyTheme, getStoredTheme } from "@/lib/theme";
+import { LiveStreakProvider } from "@/components/LiveStreakProvider";
 
 const NAV_ITEMS = [
   { href: "/", label: "Feed", icon: Grid2x2 },
@@ -74,10 +75,12 @@ export function MobileShell({ children }: { children: React.ReactNode }) {
   }, []);
 
   return (
-    <div className="w-full max-w-[430px] min-h-dvh bg-background flex flex-col relative shadow-[0_0_40px_rgba(20,20,19,0.08)] sm:border-x sm:border-border">
-      <Suspense fallback={<main className="flex-1 flex flex-col">{children}</main>}>
-        <MobileShellContent>{children}</MobileShellContent>
-      </Suspense>
-    </div>
+    <LiveStreakProvider>
+      <div className="w-full max-w-[430px] min-h-dvh bg-background flex flex-col relative shadow-[0_0_40px_rgba(20,20,19,0.08)] sm:border-x sm:border-border">
+        <Suspense fallback={<main className="flex-1 flex flex-col">{children}</main>}>
+          <MobileShellContent>{children}</MobileShellContent>
+        </Suspense>
+      </div>
+    </LiveStreakProvider>
   );
 }

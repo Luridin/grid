@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
+import { fetchLiveStreaksMap, type LiveStreakBadgeData } from "@/lib/live-streaks";
 
 export async function GET() {
   const supabase = await createServerSupabaseClient();
@@ -54,7 +55,14 @@ export async function GET() {
     displayName: string;
     handle: string;
     nudgeOptIn: boolean;
+    liveStreak: LiveStreakBadgeData;
   }[] = [];
+
+  const streakMap = await fetchLiveStreaksMap(supabase, [
+    user.id,
+    ...friendIds,
+  ]);
+  const liveStreaks = Object.fromEntries(streakMap.entries());
 
   if (friendIds.length > 0) {
     const { data: friendProfiles } = await supabase
@@ -67,6 +75,10 @@ export async function GET() {
       displayName: fp.display_name,
       handle: fp.handle,
       nudgeOptIn: nudgeMap.get(fp.id) ?? false,
+      liveStreak: streakMap.get(fp.id) ?? {
+        currentStreak: 0,
+        todayStatus: "PENDING",
+      },
     }));
   }
 
@@ -76,6 +88,7 @@ export async function GET() {
       freeInvitesRemaining: profile?.free_invites_remaining ?? 0,
       invites: invites ?? [],
       friends,
+      liveStreaks,
     },
     { headers: { "Cache-Control": "no-store, private" } }
   );

@@ -13,6 +13,9 @@ import {
   Trash2,
 } from "lucide-react";
 import { AuthGate } from "@/components/AuthGate";
+import { useLiveStreaks } from "@/components/LiveStreakProvider";
+import { UserIdentity } from "@/components/UserIdentity";
+import type { LiveStreakBadgeData } from "@/lib/live-streaks";
 import {
   applyTheme,
   getStoredTheme,
@@ -22,7 +25,9 @@ import {
 
 type AccountPayload = {
   authenticated: boolean;
+  userId?: string;
   email?: string;
+  liveStreak?: LiveStreakBadgeData;
   profile?: {
     display_name: string;
     handle: string;
@@ -39,6 +44,7 @@ const emptySubscribe = () => () => {};
 
 export default function AccountPage() {
   const router = useRouter();
+  const { setLiveStreak } = useLiveStreaks();
   const initialTheme = useSyncExternalStore(
     emptySubscribe,
     getStoredTheme,
@@ -51,6 +57,10 @@ export default function AccountPage() {
 
   const [loading, setLoading] = useState(true);
   const [authenticated, setAuthenticated] = useState(false);
+  const [userId, setUserId] = useState<string | null>(null);
+  const [initialStreak, setInitialStreak] = useState<
+    LiveStreakBadgeData | undefined
+  >(undefined);
   const [email, setEmail] = useState("");
   const [displayName, setDisplayName] = useState("");
   const [handle, setHandle] = useState("");
@@ -72,7 +82,12 @@ export default function AccountPage() {
         return;
       }
       setAuthenticated(true);
+      setUserId(data.userId ?? null);
       setEmail(data.email ?? "");
+      if (data.userId && data.liveStreak) {
+        setInitialStreak(data.liveStreak);
+        setLiveStreak(data.userId, data.liveStreak);
+      }
       if (data.profile) {
         setDisplayName(data.profile.display_name);
         setHandle(data.profile.handle);
@@ -85,7 +100,7 @@ export default function AccountPage() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [setLiveStreak]);
 
   useEffect(() => {
     void loadAccount();
@@ -167,12 +182,15 @@ export default function AccountPage() {
 
   return (
     <div className="flex flex-col">
-      <header className="sticky top-0 z-30 bg-background/90 backdrop-blur-md border-b border-border px-5 pt-safe pb-3 flex items-center justify-between">
-        <div>
-          <h1 className="text-lg font-semibold tracking-tight">
-            {displayName || "Account"}
-          </h1>
-          <p className="text-xs text-muted">
+      <header className="sticky top-0 z-30 bg-background/90 backdrop-blur-md border-b border-border px-5 pt-safe pb-3 flex items-center justify-between gap-2">
+        <div className="min-w-0">
+          <UserIdentity
+            userId={userId}
+            name={displayName || "Account"}
+            initialStreak={initialStreak}
+            size="md"
+          />
+          <p className="text-xs text-muted truncate">
             @{handle} · {email}
           </p>
         </div>

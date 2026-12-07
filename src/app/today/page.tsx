@@ -30,8 +30,11 @@ import {
   type EditableCommitment,
 } from "@/components/ActivityFormModal";
 import { PersonalAnalyticsPanel } from "@/components/PersonalAnalyticsPanel";
+import { useLiveStreaks } from "@/components/LiveStreakProvider";
+import { StreakPill } from "@/components/UserIdentity";
 import type { TrackingMethod } from "@/lib/activities";
 import type { DailySummaryRow, UserStreakRow } from "@/lib/gamification";
+import type { LiveStreakBadgeData } from "@/lib/live-streaks";
 
 const DAY_LABELS = ["S", "M", "T", "W", "T", "F", "S"];
 
@@ -63,6 +66,7 @@ type Last7DayTile = {
 
 type TodayPayload = {
   authenticated: boolean;
+  userId?: string;
   localDate: string;
   yesterdayDate: string;
   commitments: EditableCommitment[];
@@ -76,7 +80,13 @@ type TodayPayload = {
   canUseMonthlyForgotOverride: boolean;
   recoveryPriceInr: number;
   last7Days: Last7DayTile[];
-  optedInFriends: { id: string; displayName: string; handle: string }[];
+  optedInFriends: {
+    id: string;
+    displayName: string;
+    handle: string;
+    liveStreak?: LiveStreakBadgeData;
+  }[];
+  liveStreaks?: Record<string, LiveStreakBadgeData>;
 };
 
 const emptySubscribe = () => () => {};
@@ -140,6 +150,8 @@ function triggerCelebrationFeedback() {
 }
 
 export default function TodayPage() {
+  const { hydrateStreaks, setLiveStreak, streaks: liveStreaksMap } =
+    useLiveStreaks();
   const todayLabel = useSyncExternalStore(
     emptySubscribe,
     getLocalTodayLabel,
@@ -165,6 +177,7 @@ export default function TodayPage() {
   const [loggingYesterday, setLoggingYesterday] = useState(false);
   const [loading, setLoading] = useState(true);
   const [authenticated, setAuthenticated] = useState(false);
+  const [userId, setUserId] = useState<string | null>(null);
 
   const [yesterdayDate, setYesterdayDate] = useState("");
   const [commitments, setCommitments] = useState<EditableCommitment[]>([]);
@@ -184,7 +197,12 @@ export default function TodayPage() {
   const [recoveryPriceInr, setRecoveryPriceInr] = useState(29);
   const [last7Days, setLast7Days] = useState<Last7DayTile[]>([]);
   const [optedInFriends, setOptedInFriends] = useState<
-    { id: string; displayName: string; handle: string }[]
+    {
+      id: string;
+      displayName: string;
+      handle: string;
+      liveStreak?: LiveStreakBadgeData;
+    }[]
   >([]);
 
   const [durationDrafts, setDurationDrafts] = useState<Record<string, string>>(
@@ -226,6 +244,7 @@ export default function TodayPage() {
         return;
       }
       setAuthenticated(true);
+      setUserId(data.userId ?? null);
       setYesterdayDate(data.yesterdayDate ?? "");
       setCommitments(data.commitments ?? []);
       setTodayLogs(data.todayLogsByCommitment ?? {});
@@ -239,6 +258,15 @@ export default function TodayPage() {
       setRecoveryPriceInr(data.recoveryPriceInr ?? 29);
       setLast7Days(data.last7Days ?? []);
       setOptedInFriends(data.optedInFriends ?? []);
+      if (data.liveStreaks) {
+        hydrateStreaks(data.liveStreaks);
+      }
+      if (data.userId && data.streak) {
+        setLiveStreak(data.userId, {
+          currentStreak: data.streak.current_streak,
+          todayStatus: data.streak.today_status ?? "PENDING",
+        });
+      }
 
       setDurationDrafts((prev) => {
         const next = { ...prev };
@@ -267,7 +295,7 @@ export default function TodayPage() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [hydrateStreaks, setLiveStreak]);
 
   useEffect(() => {
     if (localDate) {
@@ -292,6 +320,42 @@ export default function TodayPage() {
     if (!localDate || !activeDate) return;
     setSavingId(commitment.id);
     setFeedback(null);
+
+    // Optimistic UI update for the member's own live streak badge (Spec §5.3)
+    const prevStreak = streak;
+    if (userId && prevStreak && activeSummary && activeDate === localDate) {
+      const wasDone =
+        activeLogs[commitment.id]?.status === "completed" ||
+        activeLogs[commitment.id]?.status === "recovered";
+      const isCore = (activeSummary.locked_core_ids ?? []).includes(
+        commitment.id
+      );
+      if (
+        isCore &&
+        status === "completed" &&
+        !wasDone &&
+        activeSummary.completed_core_count + 1 >=
+          activeSummary.required_core_count &&
+        activeSummary.status !== "COMPLETED"
+      ) {
+        setLiveStreak(userId, {
+          currentStreak: prevStreak.current_streak + 1,
+          todayStatus: "COMPLETED",
+        });
+      } else if (
+        isCore &&
+        status === "in_progress" &&
+        wasDone &&
+        activeSummary.status === "COMPLETED" &&
+        prevStreak.last_completed_date === localDate
+      ) {
+        setLiveStreak(userId, {
+          currentStreak: Math.max(0, prevStreak.current_streak - 1),
+          todayStatus: "PENDING",
+        });
+      }
+    }
+
     try {
       const res = await fetch("/api/activity-logs", {
         method: "POST",
@@ -314,9 +378,21 @@ export default function TodayPage() {
       };
       if (!res.ok) {
         setFeedback(data.error || "Could not save activity log.");
+        if (userId && prevStreak) {
+          setLiveStreak(userId, {
+            currentStreak: prevStreak.current_streak,
+            todayStatus: prevStreak.today_status ?? "PENDING",
+          });
+        }
       } else {
         setEditingLogIds((prev) => ({ ...prev, [commitment.id]: false }));
         setAnalyticsRefreshKey((k) => k + 1);
+        if (userId && data.streak) {
+          setLiveStreak(userId, {
+            currentStreak: data.streak.current_streak,
+            todayStatus: data.streak.today_status ?? "PENDING",
+          });
+        }
         if (data.justCompletedDay) {
           triggerCelebrationFeedback();
           setCelebration({
@@ -710,15 +786,34 @@ export default function TodayPage() {
                     ? ` · ${log.amount.toLocaleString()} ${c.target_unit || ""}`
                     : ""}
               </p>
-              <button
-                type="button"
-                onClick={() =>
-                  setEditingLogIds((prev) => ({ ...prev, [c.id]: true }))
-                }
-                className="text-[11px] text-grid-blue underline underline-offset-2"
-              >
-                Edit
-              </button>
+              <div className="flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setEditingLogIds((prev) => ({ ...prev, [c.id]: true }))
+                  }
+                  className="text-[11px] text-grid-blue underline underline-offset-2"
+                >
+                  Edit
+                </button>
+                <button
+                  type="button"
+                  disabled={isBusy}
+                  onClick={() => {
+                    setAmountDrafts((prev) => ({ ...prev, [c.id]: "0" }));
+                    void saveActivityLog(c, "in_progress", {
+                      durationMinutes: null,
+                      amount:
+                        method === "quantity" || method === "counter"
+                          ? 0
+                          : null,
+                    });
+                  }}
+                  className="text-[11px] text-muted hover:text-foreground underline underline-offset-2 disabled:opacity-40"
+                >
+                  Undo
+                </button>
+              </div>
             </div>
 
             <button
@@ -1330,6 +1425,12 @@ export default function TodayPage() {
                 <div className="flex flex-wrap gap-2">
                   {optedInFriends.map((friend) => {
                     const sent = nudgeSentTo === friend.displayName;
+                    const friendLive =
+                      liveStreaksMap[friend.id] ??
+                      friend.liveStreak ?? {
+                        currentStreak: 0,
+                        todayStatus: "PENDING" as const,
+                      };
                     return (
                       <button
                         key={friend.id}
@@ -1337,15 +1438,22 @@ export default function TodayPage() {
                         onClick={() =>
                           void sendNudge(friend.id, friend.displayName)
                         }
-                        className={`px-3 py-1.5 rounded-full text-xs font-medium border transition ${
+                        className={`px-3 py-1.5 rounded-full text-xs font-medium border inline-flex items-center gap-1.5 transition ${
                           sent
                             ? "bg-grid-blue-soft border-grid-blue text-grid-blue"
                             : "border-border bg-background hover:bg-surface-muted"
                         }`}
                       >
-                        {sent
-                          ? `Prompt sent to ${friend.displayName}`
-                          : `Ask ${friend.displayName}`}
+                        <span>
+                          {sent
+                            ? `Prompt sent to ${friend.displayName}`
+                            : `Ask ${friend.displayName}`}
+                        </span>
+                        <StreakPill
+                          streak={friendLive.currentStreak}
+                          todayStatus={friendLive.todayStatus}
+                          size="xs"
+                        />
                       </button>
                     );
                   })}

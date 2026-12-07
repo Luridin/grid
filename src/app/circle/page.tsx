@@ -10,6 +10,9 @@ import {
   UserPlus,
 } from "lucide-react";
 import { AuthGate } from "@/components/AuthGate";
+import { useLiveStreaks } from "@/components/LiveStreakProvider";
+import { UserIdentity } from "@/components/UserIdentity";
+import type { LiveStreakBadgeData } from "@/lib/live-streaks";
 
 type InviteRow = {
   id: string;
@@ -24,6 +27,7 @@ type FriendRow = {
   displayName: string;
   handle: string;
   nudgeOptIn: boolean;
+  liveStreak?: LiveStreakBadgeData;
 };
 
 type CirclePayload = {
@@ -31,9 +35,11 @@ type CirclePayload = {
   freeInvitesRemaining?: number;
   invites?: InviteRow[];
   friends?: FriendRow[];
+  liveStreaks?: Record<string, LiveStreakBadgeData>;
 };
 
 export default function CirclePage() {
+  const { hydrateStreaks } = useLiveStreaks();
   const [loading, setLoading] = useState(true);
   const [authenticated, setAuthenticated] = useState(false);
   const [remainingInvites, setRemainingInvites] = useState(50);
@@ -56,10 +62,13 @@ export default function CirclePage() {
       setRemainingInvites(data.freeInvitesRemaining ?? 0);
       setInvites(data.invites ?? []);
       setFriends(data.friends ?? []);
+      if (data.liveStreaks) {
+        hydrateStreaks(data.liveStreaks);
+      }
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [hydrateStreaks]);
 
   useEffect(() => {
     void loadCircle();
@@ -263,10 +272,13 @@ export default function CirclePage() {
                   key={friend.id}
                   className="py-3 first:pt-1 last:pb-0 flex items-center justify-between gap-3"
                 >
-                  <div>
-                    <p className="text-sm font-medium">{friend.displayName}</p>
-                    <p className="text-xs text-muted">@{friend.handle}</p>
-                  </div>
+                  <UserIdentity
+                    userId={friend.id}
+                    name={friend.displayName}
+                    handle={friend.handle}
+                    initialStreak={friend.liveStreak}
+                    size="sm"
+                  />
 
                   <div className="flex items-center gap-2">
                     <button

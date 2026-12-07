@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { reconcileDailyState } from "@/lib/gamification";
 import { dayOfWeekForIsoDate, shiftIsoDate } from "@/lib/habit-metrics";
+import { fetchLiveStreaksMap } from "@/lib/live-streaks";
 
 export async function GET(request: Request) {
   const supabase = await createServerSupabaseClient();
@@ -86,6 +87,12 @@ export async function GET(request: Request) {
     });
   }
 
+  const optedInFriendIds = (nudgeRows ?? []).map((r) => r.friend_id);
+  const friendStreakMap = await fetchLiveStreaksMap(supabase, [
+    user.id,
+    ...optedInFriendIds,
+  ]);
+
   const optedInFriends = (nudgeRows ?? [])
     .map((row) => {
       const friend = Array.isArray(row.friend) ? row.friend[0] : row.friend;
@@ -94,6 +101,10 @@ export async function GET(request: Request) {
         id: friend.id,
         displayName: friend.display_name,
         handle: friend.handle,
+        liveStreak: friendStreakMap.get(friend.id) ?? {
+          currentStreak: 0,
+          todayStatus: "PENDING" as const,
+        },
       };
     })
     .filter(Boolean);
@@ -101,6 +112,7 @@ export async function GET(request: Request) {
   return NextResponse.json(
     {
       authenticated: true,
+      userId: user.id,
       localDate,
       yesterdayDate: shiftIsoDate(localDate, -1),
       commitments: state.commitments,
@@ -115,6 +127,7 @@ export async function GET(request: Request) {
       recoveryPriceInr: state.recoveryPriceInr,
       last7Days,
       optedInFriends,
+      liveStreaks: Object.fromEntries(friendStreakMap.entries()),
     },
     { headers: { "Cache-Control": "no-store, private" } }
   );

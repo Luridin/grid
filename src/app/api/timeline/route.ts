@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
+import { fetchLiveStreaksMap } from "@/lib/live-streaks";
 
 export async function GET() {
   const supabase = await createServerSupabaseClient();
@@ -47,6 +48,15 @@ export async function GET() {
     return NextResponse.json({ error: error.message }, { status: 500 });
   }
 
+  const streakIds: string[] = [user.id];
+  for (const post of rawPosts ?? []) {
+    for (const r of post.post_responses ?? []) {
+      streakIds.push(r.author_id);
+    }
+  }
+  const streakMap = await fetchLiveStreaksMap(supabase, streakIds);
+  const liveStreaks = Object.fromEntries(streakMap.entries());
+
   const posts = (rawPosts ?? []).map((post) => {
     const responses = (post.post_responses ?? [])
       .slice()
@@ -58,7 +68,12 @@ export async function GET() {
         const respAuthor = Array.isArray(r.author) ? r.author[0] : r.author;
         return {
           id: r.id,
+          authorId: r.author_id,
           authorName: respAuthor?.display_name ?? "Member",
+          authorStreak: streakMap.get(r.author_id) ?? {
+            currentStreak: 0,
+            todayStatus: "PENDING" as const,
+          },
           body: r.body,
           createdAt: r.created_at,
         };
@@ -77,7 +92,9 @@ export async function GET() {
   return NextResponse.json(
     {
       authenticated: true,
+      userId: user.id,
       profile,
+      liveStreaks,
       posts,
     },
     { headers: { "Cache-Control": "no-store, private" } }

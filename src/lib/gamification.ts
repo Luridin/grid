@@ -69,6 +69,7 @@ export type UserStreakRow = {
   current_streak: number;
   longest_streak: number;
   total_xp: number;
+  today_status: "PENDING" | "COMPLETED" | "REST_DAY" | "RECOVERY_WINDOW";
   last_completed_date: string | null;
   streak_state: "ACTIVE" | "FROZEN_AT_RISK" | "RESET";
   at_risk_date: string | null;
@@ -294,6 +295,7 @@ export async function reconcileDailyState(
     current_streak: 0,
     longest_streak: 0,
     total_xp: 0,
+    today_status: "PENDING",
     last_completed_date: null,
     streak_state: "ACTIVE",
     at_risk_date: null,
@@ -461,10 +463,14 @@ export async function reconcileDailyState(
     let nextStatus: DailySummaryStatus = existing?.status ?? "PENDING";
     let completedAtUtc = existing?.completed_at_utc ?? null;
     let justCompleted = false;
+    let justReverted = false;
 
     // Never overwrite RECOVERED (Honest History invariant!)
     if (nextStatus !== "RECOVERED") {
       if (requiredCoreCount === 0) {
+        if (existing?.status === "COMPLETED") {
+          justReverted = true;
+        }
         nextStatus = "REST_DAY";
       } else if (isPerfectDay) {
         if (existing?.status !== "COMPLETED") {
@@ -473,16 +479,17 @@ export async function reconcileDailyState(
         }
         nextStatus = "COMPLETED";
       } else if (nextStatus !== "MISSED") {
+        if (existing?.status === "COMPLETED") {
+          justReverted = true;
+          completedAtUtc = null;
+        }
         nextStatus = "PENDING";
       }
     }
 
     // Instant, idempotent streak advancement (never increments twice for same date)
     let streakSnapshot = existing?.streak_count_snapshot ?? streak.current_streak;
-    if (
-      justCompleted &&
-      streak.last_completed_date !== evalDate
-    ) {
+    if (justCompleted && streak.last_completed_date !== evalDate) {
       streak.current_streak += 1;
       if (streak.current_streak > streak.longest_streak) {
         streak.longest_streak = streak.current_streak;
@@ -493,6 +500,22 @@ export async function reconcileDailyState(
         streak.at_risk_date = null;
         streak.recovery_window_expires_at_utc = null;
       }
+      streakSnapshot = streak.current_streak;
+      streakDirty = true;
+    }
+
+    // Spec §7 Undo / Edit Accuracy: if a member unchecks a habit after completing today,
+    // immediately revert the streak increment across all connected clients.
+    if (justReverted && streak.last_completed_date === evalDate) {
+      streak.current_streak = Math.max(0, streak.current_streak - 1);
+      const prevCompleted = Array.from(summaryByDate.values())
+        .filter(
+          (s) =>
+            s.local_date < evalDate &&
+            (s.status === "COMPLETED" || s.status === "RECOVERED")
+        )
+        .sort((a, b) => b.local_date.localeCompare(a.local_date))[0];
+      streak.last_completed_date = prevCompleted?.local_date ?? null;
       streakSnapshot = streak.current_streak;
       streakDirty = true;
     }
@@ -556,6 +579,21 @@ export async function reconcileDailyState(
   const todayRes = await evaluateDate(localDate);
   if (todayRes.justCompleted) justCompletedDay = true;
 
+  // Keep user_streaks.today_status in sync as the Single Source of Truth for live badges
+  const computedTodayStatus: UserStreakRow["today_status"] =
+    streak.streak_state === "FROZEN_AT_RISK"
+      ? "RECOVERY_WINDOW"
+      : todayRes.summary.status === "COMPLETED"
+        ? "COMPLETED"
+        : todayRes.summary.status === "REST_DAY"
+          ? "REST_DAY"
+          : "PENDING";
+
+  if (streak.today_status !== computedTodayStatus) {
+    streak.today_status = computedTodayStatus;
+    streakDirty = true;
+  }
+
   // Recompute total XP idempotently from daily_summaries
   const { data: xpRows } = await supabase
     .from("daily_summaries")
@@ -579,6 +617,7 @@ export async function reconcileDailyState(
           current_streak: streak.current_streak,
           longest_streak: streak.longest_streak,
           total_xp: streak.total_xp,
+          today_status: streak.today_status,
           last_completed_date: streak.last_completed_date,
           streak_state: streak.streak_state,
           at_risk_date: streak.at_risk_date,

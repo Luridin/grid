@@ -3,10 +3,15 @@
 import { useCallback, useEffect, useState } from "react";
 import { CheckCircle2, Loader2, Lock, MessageCircle, Trash2 } from "lucide-react";
 import { AuthGate } from "@/components/AuthGate";
+import { useLiveStreaks } from "@/components/LiveStreakProvider";
+import { UserIdentity } from "@/components/UserIdentity";
+import type { LiveStreakBadgeData } from "@/lib/live-streaks";
 
 type TimelineResponse = {
   id: string;
+  authorId: string;
   authorName: string;
+  authorStreak?: LiveStreakBadgeData;
   body: string;
   createdAt: string;
 };
@@ -22,10 +27,12 @@ type TimelinePost = {
 
 type TimelinePayload = {
   authenticated: boolean;
+  userId?: string;
   profile?: {
     display_name: string;
     handle: string;
   } | null;
+  liveStreaks?: Record<string, LiveStreakBadgeData>;
   posts?: TimelinePost[];
 };
 
@@ -40,8 +47,11 @@ function formatPostDate(iso: string) {
 }
 
 export default function TimelinePage() {
+  const { hydrateStreaks } = useLiveStreaks();
   const [loading, setLoading] = useState(true);
   const [authenticated, setAuthenticated] = useState(false);
+  const [userId, setUserId] = useState<string | null>(null);
+  const [displayName, setDisplayName] = useState("");
   const [handle, setHandle] = useState("");
   const [posts, setPosts] = useState<TimelinePost[]>([]);
   const [deletingPostId, setDeletingPostId] = useState<string | null>(null);
@@ -57,12 +67,17 @@ export default function TimelinePage() {
         return;
       }
       setAuthenticated(true);
+      setUserId(data.userId ?? null);
+      setDisplayName(data.profile?.display_name ?? "");
       setHandle(data.profile?.handle ?? "");
+      if (data.liveStreaks) {
+        hydrateStreaks(data.liveStreaks);
+      }
       setPosts(data.posts ?? []);
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [hydrateStreaks]);
 
   useEffect(() => {
     void loadTimeline();
@@ -106,9 +121,13 @@ export default function TimelinePage() {
 
   return (
     <div className="flex flex-col">
-      <header className="sticky top-0 z-30 bg-background/90 backdrop-blur-md border-b border-border px-5 pt-safe pb-3 flex items-center justify-between">
-        <div>
-          <h1 className="text-lg font-semibold tracking-tight">Timeline</h1>
+      <header className="sticky top-0 z-30 bg-background/90 backdrop-blur-md border-b border-border px-5 pt-safe pb-3 flex items-center justify-between gap-2">
+        <div className="min-w-0">
+          <UserIdentity
+            userId={userId}
+            name={displayName || "Timeline"}
+            size="md"
+          />
           <p className="text-xs text-muted">
             {handle ? `@${handle} · ` : ""}Your posts, newest first
           </p>
@@ -197,9 +216,14 @@ export default function TimelinePage() {
                         key={r.id}
                         className="text-xs bg-surface-muted/60 rounded-xl px-3 py-1.5"
                       >
-                        <span className="font-semibold text-foreground mr-1.5">
-                          {r.authorName}
-                        </span>
+                        <UserIdentity
+                          userId={r.authorId}
+                          name={r.authorName}
+                          initialStreak={r.authorStreak}
+                          size="xs"
+                          inline
+                          className="mr-1.5"
+                        />
                         <span className="text-foreground/90">{r.body}</span>
                       </div>
                     ))}

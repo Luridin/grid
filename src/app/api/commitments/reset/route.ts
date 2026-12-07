@@ -70,6 +70,7 @@ export async function POST(request: Request) {
       {
         user_id: user.id,
         current_streak: 0,
+        today_status: "REST_DAY",
         streak_state: "ACTIVE",
         at_risk_date: null,
         recovery_window_expires_at_utc: null,
