@@ -11,6 +11,8 @@ import {
   Moon,
   Sun,
   Trash2,
+  Volume2,
+  VolumeX,
 } from "lucide-react";
 import { AuthGate } from "@/components/AuthGate";
 import { useLiveStreaks } from "@/components/LiveStreakProvider";
@@ -22,6 +24,7 @@ import {
   setThemePreference,
   type ThemePreference,
 } from "@/lib/theme";
+import { isSoundMuted, playHabitPop, setSoundMuted } from "@/lib/sound";
 
 type AccountPayload = {
   authenticated: boolean;
@@ -54,6 +57,14 @@ export default function AccountPage() {
     null
   );
   const theme = themeOverride ?? initialTheme;
+
+  const initialMuted = useSyncExternalStore(
+    emptySubscribe,
+    isSoundMuted,
+    () => false
+  );
+  const [mutedOverride, setMutedOverride] = useState<boolean | null>(null);
+  const soundMuted = mutedOverride ?? initialMuted;
 
   const [loading, setLoading] = useState(true);
   const [authenticated, setAuthenticated] = useState(false);
@@ -117,6 +128,15 @@ export default function AccountPage() {
   function handleThemeSelect(next: ThemePreference) {
     setThemeOverride(next);
     setThemePreference(next);
+  }
+
+  function handleToggleSound() {
+    const nextMuted = !soundMuted;
+    setMutedOverride(nextMuted);
+    setSoundMuted(nextMuted);
+    if (!nextMuted) {
+      playHabitPop();
+    }
   }
 
   async function savePreferences(next: {
@@ -244,6 +264,35 @@ export default function AccountPage() {
                 </button>
               );
             })}
+          </div>
+
+          <div className="pt-2 border-t border-border flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              {soundMuted ? (
+                <VolumeX className="w-4 h-4 text-muted" />
+              ) : (
+                <Volume2 className="w-4 h-4 text-grid-blue" />
+              )}
+              <div>
+                <p className="text-xs font-semibold text-foreground">
+                  UI sound effects
+                </p>
+                <p className="text-[11px] text-muted">
+                  Soft pop on habit check-off &amp; completion chime
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={handleToggleSound}
+              className={`text-[11px] font-semibold px-3 py-1.5 rounded-full border-2 transition ${
+                soundMuted
+                  ? "bg-surface-muted border-border text-muted"
+                  : "bg-grid-blue-soft border-grid-blue/40 text-grid-blue"
+              }`}
+            >
+              {soundMuted ? "Muted" : "On"}
+            </button>
           </div>
         </section>
 

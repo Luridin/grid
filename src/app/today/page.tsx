@@ -2,6 +2,8 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { AnimatePresence, motion } from "framer-motion";
+import confetti from "canvas-confetti";
 import {
   AlertTriangle,
   BarChart3,
@@ -31,7 +33,12 @@ import {
 } from "@/components/ActivityFormModal";
 import { PersonalAnalyticsPanel } from "@/components/PersonalAnalyticsPanel";
 import { useLiveStreaks } from "@/components/LiveStreakProvider";
-import { StreakPill } from "@/components/UserIdentity";
+import {
+  GRID_SPRING,
+  OdometerNumber,
+  StreakPill,
+} from "@/components/UserIdentity";
+import { playDailyCompleteChime, playHabitPop } from "@/lib/sound";
 import type { TrackingMethod } from "@/lib/activities";
 import type { DailySummaryRow, UserStreakRow } from "@/lib/gamification";
 import type { LiveStreakBadgeData } from "@/lib/live-streaks";
@@ -115,68 +122,25 @@ function getLocalDayOfWeek() {
   return new Date().getDay();
 }
 
-/**
- * Quick tactile pop + subtle ascending chime for individual habit completions.
- */
-function triggerHabitPopFeedback() {
+function fireGridConfetti() {
   try {
-    if (typeof navigator !== "undefined" && "vibrate" in navigator) {
-      navigator.vibrate(12);
-    }
-    const AudioCtx =
-      window.AudioContext ||
-      (window as unknown as { webkitAudioContext?: typeof AudioContext })
-        .webkitAudioContext;
-    if (!AudioCtx) return;
-    const ctx = new AudioCtx();
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = "triangle";
-    osc.frequency.setValueAtTime(587.33, ctx.currentTime); // D5
-    osc.frequency.exponentialRampToValueAtTime(880, ctx.currentTime + 0.09); // A5
-    gain.gain.setValueAtTime(0.001, ctx.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.06, ctx.currentTime + 0.015);
-    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.16);
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-    osc.start(ctx.currentTime);
-    osc.stop(ctx.currentTime + 0.18);
-  } catch {
-    // Ignore audio/haptics errors
-  }
-}
-
-/**
- * Subtle synthesized celebration chime + mobile haptic snap when hitting 100% Perfect Day.
- */
-function triggerCelebrationFeedback() {
-  try {
-    if (typeof navigator !== "undefined" && "vibrate" in navigator) {
-      navigator.vibrate([18, 35, 28]);
-    }
-    const AudioCtx =
-      window.AudioContext ||
-      (window as unknown as { webkitAudioContext?: typeof AudioContext })
-        .webkitAudioContext;
-    if (!AudioCtx) return;
-    const ctx = new AudioCtx();
-    const notes = [523.25, 659.25, 783.99]; // C5 - E5 - G5 warm triad
-    notes.forEach((freq, idx) => {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = "sine";
-      osc.frequency.value = freq;
-      const start = ctx.currentTime + idx * 0.065;
-      gain.gain.setValueAtTime(0.001, start);
-      gain.gain.exponentialRampToValueAtTime(0.07, start + 0.02);
-      gain.gain.exponentialRampToValueAtTime(0.001, start + 0.28);
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start(start);
-      osc.stop(start + 0.3);
+    confetti({
+      particleCount: 75,
+      spread: 68,
+      startVelocity: 34,
+      origin: { y: 0.62 },
+      colors: [
+        "#2563EB",
+        "#3B82F6",
+        "#60A5FA",
+        "#FFFFFF",
+        "#D4D4D8",
+        "#0F1115",
+      ],
+      disableForReducedMotion: true,
     });
   } catch {
-    // Ignore audio/haptics errors if browser blocks autoplay
+    // Ignore if canvas is unavailable
   }
 }
 
@@ -428,7 +392,8 @@ export default function TodayPage() {
           });
         }
         if (data.justCompletedDay) {
-          triggerCelebrationFeedback();
+          playDailyCompleteChime();
+          fireGridConfetti();
           setXpToast({ id: Date.now(), label: "+25 XP Perfect Day!" });
           setCelebration({
             streakCount: data.streak?.current_streak ?? 1,
@@ -436,7 +401,7 @@ export default function TodayPage() {
             shared: false,
           });
         } else if (status === "completed") {
-          triggerHabitPopFeedback();
+          playHabitPop();
           setXpToast({
             id: Date.now(),
             label: `+${commitment.tier === "CORE" ? 10 : 5} XP`,
@@ -711,25 +676,31 @@ export default function TodayPage() {
     const isStrength = c.activity_type === "resistance_training";
 
     return (
-      <section
+      <motion.section
         key={c.id}
-        className={`duo-card p-4 space-y-3 transition ${
+        layout
+        transition={GRID_SPRING}
+        className={`duo-card p-4 space-y-3 transition-colors ${
           isCompleted ? "!border-grid-blue/50" : ""
         }`}
       >
         <div className="flex items-start justify-between gap-2">
           <div className="flex items-center gap-3">
-            <div
+            <motion.div
+              key={isCompleted ? "done" : "todo"}
+              initial={{ scale: 0.82 }}
+              animate={{ scale: 1 }}
+              transition={GRID_SPRING}
               className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 transition-colors ${
                 isCompleted
                   ? "bg-grid-blue text-white"
                   : c.tier === "CORE"
                     ? "bg-grid-blue-soft text-grid-blue"
-                    : "bg-accent-soft text-accent"
+                    : "bg-surface-muted text-foreground"
               }`}
             >
               <ActivityIcon type={c.activity_type} />
-            </div>
+            </motion.div>
             <div>
               <h3 className="text-sm font-semibold leading-tight flex items-center gap-1.5">
                 <span>{c.title}</span>
@@ -814,7 +785,12 @@ export default function TodayPage() {
         )}
 
         {isCompleted && !isEditingThis ? (
-          <div className="rounded-xl bg-grid-blue-soft/60 border border-grid-blue/25 p-3 space-y-2">
+          <motion.div
+            initial={{ opacity: 0, scale: 0.96, y: 4 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            transition={GRID_SPRING}
+            className="rounded-xl bg-grid-blue-soft/60 border border-grid-blue/25 p-3 space-y-2"
+          >
             <div className="flex items-center justify-between">
               <p className="text-xs font-medium text-grid-blue inline-flex items-center gap-1.5">
                 <CheckCircle2 className="w-4 h-4" />
@@ -868,7 +844,7 @@ export default function TodayPage() {
                 ? "Shared to your Grid"
                 : "Share check-in to your Grid?"}
             </button>
-          </div>
+          </motion.div>
         ) : method === "quantity" || method === "counter" ? (
           <div className="space-y-2.5">
             <div className="flex items-baseline justify-between">
@@ -1047,7 +1023,7 @@ export default function TodayPage() {
             )}
           </div>
         )}
-      </section>
+      </motion.section>
     );
   }
 
@@ -1075,30 +1051,46 @@ export default function TodayPage() {
           </button>
         </div>
 
-        {/* Daily vs Personal Analytics switcher */}
+        {/* Daily vs Personal Analytics switcher (Spring sliding pill) */}
         <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-surface-muted border border-border">
           <button
             type="button"
             onClick={() => setTab("daily")}
-            className={`py-1.5 rounded-lg text-xs font-medium transition ${
+            className={`relative py-1.5 rounded-lg text-xs font-semibold transition-colors ${
               tab === "daily"
-                ? "bg-surface text-foreground shadow-xs"
+                ? "text-foreground"
                 : "text-muted hover:text-foreground"
             }`}
           >
-            Daily Counter
+            {tab === "daily" && (
+              <motion.span
+                layoutId="today-tab-pill"
+                transition={GRID_SPRING}
+                className="absolute inset-0 rounded-lg bg-surface border border-border shadow-xs"
+              />
+            )}
+            <span className="relative z-10">Daily Counter</span>
           </button>
           <button
             type="button"
             onClick={() => setTab("analytics")}
-            className={`py-1.5 rounded-lg text-xs font-medium inline-flex items-center justify-center gap-1.5 transition ${
+            className={`relative py-1.5 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors ${
               tab === "analytics"
-                ? "bg-surface text-foreground shadow-xs"
+                ? "text-foreground"
                 : "text-muted hover:text-foreground"
             }`}
           >
-            <BarChart3 className="w-3.5 h-3.5" />
-            Analytics
+            {tab === "analytics" && (
+              <motion.span
+                layoutId="today-tab-pill"
+                transition={GRID_SPRING}
+                className="absolute inset-0 rounded-lg bg-surface border border-border shadow-xs"
+              />
+            )}
+            <span className="relative z-10 inline-flex items-center gap-1.5">
+              <BarChart3 className="w-3.5 h-3.5" />
+              Analytics
+            </span>
           </button>
         </div>
       </header>
@@ -1244,11 +1236,15 @@ export default function TodayPage() {
             <section className="duo-card p-4 space-y-3.5">
               <div className="flex items-center justify-between gap-3">
                 <div className="flex items-center gap-3.5">
-                  {/* Proportional Grid Fill Tile (snaps to solid Grid Blue at 100%) */}
-                  <div
-                    className={`w-14 h-14 rounded-2xl border-2 p-1.5 flex flex-col justify-end overflow-hidden transition-all duration-300 ${
+                {/* Proportional Grid Fill Tile (snaps to solid Grid Blue at 100%) */}
+                  <motion.div
+                    key={isPerfectDay ? "perfect" : `fill-${completedN}`}
+                    initial={{ scale: 0.9 }}
+                    animate={{ scale: 1 }}
+                    transition={GRID_SPRING}
+                    className={`w-14 h-14 rounded-2xl border-2 p-1.5 flex flex-col justify-end overflow-hidden transition-colors ${
                       isPerfectDay
-                        ? "bg-grid-blue border-grid-blue animate-tile-pop shadow-[0_0_20px_rgba(37,99,235,0.38)]"
+                        ? "bg-grid-blue border-grid-blue shadow-[0_0_20px_rgba(37,99,235,0.38)]"
                         : isRestDay
                           ? "bg-transparent border-dashed border-border items-center justify-center"
                           : "bg-surface-muted border-border"
@@ -1278,7 +1274,7 @@ export default function TodayPage() {
                         )}
                       </div>
                     )}
-                  </div>
+                  </motion.div>
 
                   <div>
                     <p className="text-[11px] font-medium uppercase tracking-wider text-muted">
@@ -1308,7 +1304,7 @@ export default function TodayPage() {
                   </div>
                 </div>
 
-                {/* Streak Pill */}
+                {/* Streak Pill with Odometer Counter */}
                 <div
                   className={`flex flex-col items-end gap-0.5 rounded-2xl border-2 border-b-4 px-3 py-2 ${
                     isAtRisk
@@ -1320,7 +1316,7 @@ export default function TodayPage() {
                 >
                   <span className="inline-flex items-center gap-1 font-mono text-base font-bold leading-none">
                     <Flame className="w-4 h-4" />
-                    {streak?.current_streak ?? 0}
+                    <OdometerNumber value={streak?.current_streak ?? 0} />
                   </span>
                   <span className="text-[10px] font-semibold">
                     {isAtRisk ? "At risk" : "day streak"}
@@ -1529,20 +1525,22 @@ export default function TodayPage() {
         </div>
       )}
 
-      {modalOpen && (
-        <ActivityFormModal
-          localDate={localDate}
-          existingTypes={existingPresetTypes}
-          activeCustomCount={activeCustomCount}
-          editing={editingCommitment}
-          onClose={() => setModalOpen(false)}
-          onSaved={async (notice) => {
-            if (notice) setInfoNotice(notice);
-            setAnalyticsRefreshKey((k) => k + 1);
-            if (localDate) await loadToday(localDate, localHour);
-          }}
-        />
-      )}
+      <AnimatePresence>
+        {modalOpen && (
+          <ActivityFormModal
+            localDate={localDate}
+            existingTypes={existingPresetTypes}
+            activeCustomCount={activeCustomCount}
+            editing={editingCommitment}
+            onClose={() => setModalOpen(false)}
+            onSaved={async (notice) => {
+              if (notice) setInfoNotice(notice);
+              setAnalyticsRefreshKey((k) => k + 1);
+              if (localDate) await loadToday(localDate, localHour);
+            }}
+          />
+        )}
+      </AnimatePresence>
     </div>
   );
 }

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Suspense, useEffect } from "react";
+import { motion } from "framer-motion";
 import { CalendarCheck2, Clock, Grid2x2, UserRound, Users } from "lucide-react";
 import { applyTheme, getStoredTheme } from "@/lib/theme";
 import { LiveStreakProvider } from "@/components/LiveStreakProvider";
@@ -16,6 +17,12 @@ const NAV_ITEMS = [
 ] as const;
 
 const HIDE_NAV_PREFIXES = ["/invite", "/login"];
+
+const NAV_SPRING = {
+  type: "spring" as const,
+  stiffness: 400,
+  damping: 25,
+};
 
 function MobileShellContent({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
@@ -40,19 +47,31 @@ function MobileShellContent({ children }: { children: React.ReactNode }) {
                 href === "/" ? pathname === "/" : pathname.startsWith(href);
 
               return (
-                <li key={href}>
+                <li key={href} className="relative">
                   <Link
                     href={href}
-                    className={`flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-xl border-2 transition-all active:scale-95 ${
+                    className={`relative flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-xl transition-colors ${
                       active
-                        ? "bg-grid-blue-soft/80 border-grid-blue/35 text-grid-blue font-bold"
-                        : "border-transparent text-muted hover:text-foreground"
+                        ? "text-grid-blue font-bold"
+                        : "text-muted hover:text-foreground"
                     }`}
                   >
-                    <Icon
-                      className="w-5 h-5"
-                      strokeWidth={active ? 2.4 : 1.85}
-                    />
+                    {active && (
+                      <motion.span
+                        layoutId="bottom-nav-active-pill"
+                        transition={NAV_SPRING}
+                        className="absolute inset-0 rounded-xl bg-grid-blue-soft/85 border-2 border-grid-blue/35 -z-10"
+                      />
+                    )}
+                    <motion.span
+                      animate={{ scale: active ? 1.08 : 1 }}
+                      transition={NAV_SPRING}
+                    >
+                      <Icon
+                        className="w-5 h-5"
+                        strokeWidth={active ? 2.4 : 1.85}
+                      />
+                    </motion.span>
                     <span className="text-[10px] tracking-tight">{label}</span>
                   </Link>
                 </li>
@@ -76,8 +95,10 @@ export function MobileShell({ children }: { children: React.ReactNode }) {
 
   return (
     <LiveStreakProvider>
-      <div className="w-full max-w-[430px] min-h-dvh bg-background flex flex-col relative shadow-[0_0_40px_rgba(20,20,19,0.08)] sm:border-x sm:border-border">
-        <Suspense fallback={<main className="flex-1 flex flex-col">{children}</main>}>
+      <div className="w-full max-w-[430px] min-h-dvh bg-background flex flex-col relative shadow-[0_0_40px_rgba(15,17,21,0.08)] sm:border-x sm:border-border">
+        <Suspense
+          fallback={<main className="flex-1 flex flex-col">{children}</main>}
+        >
           <MobileShellContent>{children}</MobileShellContent>
         </Suspense>
       </div>

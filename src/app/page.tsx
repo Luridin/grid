@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { AnimatePresence, motion } from "framer-motion";
 import {
   Bell,
   CheckCircle2,
@@ -728,12 +729,26 @@ export default function FeedPage() {
         )}
       </div>
 
-      {composerOpen && (
-        <div className="fixed inset-0 z-50 bg-black/40 flex items-end justify-center">
-          <form
-            onSubmit={handlePublish}
-            className="w-full max-w-[430px] bg-surface rounded-t-3xl border-t border-border p-5 pb-safe space-y-4 select-text"
+      <AnimatePresence>
+        {composerOpen && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.16 }}
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setComposerOpen(false);
+            }}
+            className="fixed inset-0 z-50 bg-black/45 backdrop-blur-[2px] flex items-end justify-center"
           >
+            <motion.form
+              initial={{ y: "100%" }}
+              animate={{ y: 0 }}
+              exit={{ y: "100%" }}
+              transition={{ type: "spring", stiffness: 400, damping: 25 }}
+              onSubmit={handlePublish}
+              className="w-full max-w-[430px] bg-surface rounded-t-3xl border-t-2 border-border p-5 pb-safe space-y-4 select-text"
+            >
             <div className="flex items-center justify-between">
               <h2 className="text-base font-semibold">Post to your circle</h2>
               <button
@@ -778,9 +793,10 @@ export default function FeedPage() {
               {publishing && <Loader2 className="w-4 h-4 animate-spin" />}
               Post
             </button>
-          </form>
-        </div>
-      )}
+            </motion.form>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

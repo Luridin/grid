@@ -1,10 +1,53 @@
 "use client";
 
+import { useState } from "react";
+import { AnimatePresence, motion } from "framer-motion";
 import { useLiveStreak } from "@/components/LiveStreakProvider";
 import type {
   LiveStreakBadgeData,
   StreakTodayStatus,
 } from "@/lib/live-streaks";
+
+export const GRID_SPRING = {
+  type: "spring" as const,
+  stiffness: 400,
+  damping: 25,
+};
+
+/**
+ * Odometer-style rolling number: rolls upward on increment (e.g. 14 -> 15)
+ * and rolls downward on undo/decrement (15 -> 14).
+ */
+export function OdometerNumber({ value }: { value: number }) {
+  const [tracker, setTracker] = useState({ value, direction: 1 });
+
+  if (tracker.value !== value) {
+    setTracker({
+      value,
+      direction: value >= tracker.value ? 1 : -1,
+    });
+  }
+
+  const direction = tracker.direction;
+
+  return (
+    <span className="relative inline-flex overflow-hidden h-[1.15em] items-center justify-center">
+      <AnimatePresence mode="popLayout" initial={false} custom={direction}>
+        <motion.span
+          key={value}
+          custom={direction}
+          initial={{ y: direction > 0 ? "100%" : "-100%", opacity: 0 }}
+          animate={{ y: "0%", opacity: 1 }}
+          exit={{ y: direction > 0 ? "-100%" : "100%", opacity: 0 }}
+          transition={GRID_SPRING}
+          className="inline-block leading-none"
+        >
+          {value}
+        </motion.span>
+      </AnimatePresence>
+    </span>
+  );
+}
 
 export function StreakPill({
   streak,
@@ -19,7 +62,7 @@ export function StreakPill({
   const isRecovery = todayStatus === "RECOVERY_WINDOW";
   const isZero = streak <= 0 && !isCompleted && !isRecovery;
 
-  // Spec §5.2: Blue, Black, White & Grey Palette
+  // Strict Blue, Black, White & Grey Palette
   const paletteClass = isCompleted
     ? "bg-grid-blue text-white border-grid-blue"
     : isRecovery
@@ -46,20 +89,22 @@ export function StreakPill({
           : "0-day streak";
 
   return (
-    <span
+    <motion.span
+      layout
+      transition={GRID_SPRING}
       title={title}
       aria-label={title}
       className={`inline-flex items-center justify-center rounded-md border font-mono font-semibold leading-none tabular-nums align-middle shrink-0 transition-colors ${paletteClass} ${sizeClass}`}
     >
-      {streak}
-    </span>
+      <OdometerNumber value={streak} />
+    </motion.span>
   );
 }
 
 /**
- * Single shared identity component (Spec §5):
- * Renders a member's name/handle alongside their live streak badge across
- * Feed posts, Comments, Circle connections, In-App Nudges, and Profile/Timeline.
+ * Single shared identity component:
+ * Renders a member's name/handle alongside their live odometer streak badge
+ * across Feed posts, Comments, Circle connections, Nudges, and Profile/Timeline.
  */
 export function UserIdentity({
   userId,

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { motion } from "framer-motion";
 import {
   Brain,
   Droplets,
@@ -266,8 +267,23 @@ export function ActivityFormModal({
   }
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/50 flex items-end justify-center">
-      <div className="w-full max-w-[430px] max-h-[90dvh] overflow-y-auto bg-surface rounded-t-3xl border-t border-border p-5 pb-safe space-y-4">
+    <motion.div
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      transition={{ duration: 0.16 }}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+      className="fixed inset-0 z-50 bg-black/50 backdrop-blur-[2px] flex items-end justify-center"
+    >
+      <motion.div
+        initial={{ y: "100%" }}
+        animate={{ y: 0 }}
+        exit={{ y: "100%" }}
+        transition={{ type: "spring", stiffness: 400, damping: 25 }}
+        className="w-full max-w-[430px] max-h-[90dvh] overflow-y-auto bg-surface rounded-t-3xl border-t-2 border-border p-5 pb-safe space-y-4"
+      >
         <div className="flex items-center justify-between">
           <div>
             <h2 className="text-base font-semibold">
@@ -587,7 +603,7 @@ export function ActivityFormModal({
             <button
               type="submit"
               disabled={saving}
-              className="w-full py-3 rounded-xl bg-foreground text-background text-sm font-medium inline-flex items-center justify-center gap-2 disabled:opacity-50"
+              className="duo-btn-blue w-full py-3 text-sm inline-flex items-center justify-center gap-2 disabled:opacity-50"
             >
               {saving && <Loader2 className="w-4 h-4 animate-spin" />}
               {editing ? "Save changes" : "Save commitment"}
@@ -622,7 +638,7 @@ export function ActivityFormModal({
             )}
           </form>
         )}
-      </div>
-    </div>
+      </motion.div>
+    </motion.div>
   );
 }
