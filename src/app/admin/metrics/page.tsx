@@ -243,43 +243,18 @@ export default function FounderMetricsPage() {
                       </p>
                     </div>
 
-                    <div className="bg-background border border-border rounded-xl p-3">
-                      <dt className="text-muted text-[11px]">
-                        3. Friend support
-                      </dt>
-                      <dd className="font-mono text-base font-semibold mt-0.5">
-                        {c.answeredCheckins} answered
-                      </dd>
-                      <p className="text-[11px] text-muted">
-                        {c.resumedAfterSupport} resumed next log
-                      </p>
-                    </div>
-
-                    <div className="bg-background border border-border rounded-xl p-3">
-                      <dt className="text-muted text-[11px]">
-                        4. Trial conversion
-                      </dt>
-                      <dd className="font-mono text-sm font-semibold mt-1">
-                        Mo {pct(c.monthlyConversionRate)} · Yr{" "}
-                        {pct(c.annualConversionRate)}
-                      </dd>
-                      <p className="text-[11px] text-muted">
-                        {c.expiredTrials} expired trials
-                      </p>
-                    </div>
-
                     <div className="col-span-2 bg-background border border-border rounded-xl p-3 flex items-center justify-between">
                       <div>
                         <dt className="text-muted text-[11px]">
-                          5. First monthly renewal
+                          3. Friend support
                         </dt>
                         <p className="text-[11px] text-muted">
-                          {c.monthlyRenewalsSucceeded} / {c.monthlyRenewalsDue}{" "}
-                          due renewals paid
+                          {c.resumedAfterSupport} resumed next log after a
+                          friend replied
                         </p>
                       </div>
                       <dd className="font-mono text-base font-semibold">
-                        {pct(c.firstMonthlyRenewalRate)}
+                        {c.answeredCheckins} answered
                       </dd>
                     </div>
                   </dl>

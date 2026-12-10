@@ -3,7 +3,6 @@
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import {
-  CreditCard,
   Download,
   Loader2,
   LogOut,
@@ -35,8 +34,6 @@ type AccountPayload = {
     display_name: string;
     handle: string;
     circle_id: string;
-    trial_ends_at: string;
-    subscription_status: string;
     notifications_enabled: boolean;
     quiet_hours_start: string;
     quiet_hours_end: string;
@@ -75,8 +72,6 @@ export default function AccountPage() {
   const [email, setEmail] = useState("");
   const [displayName, setDisplayName] = useState("");
   const [handle, setHandle] = useState("");
-  const [trialEndsAt, setTrialEndsAt] = useState<string | null>(null);
-  const [subscriptionStatus, setSubscriptionStatus] = useState("trial");
   const [quietStart, setQuietStart] = useState("22:00");
   const [quietEnd, setQuietEnd] = useState("07:00");
   const [notificationsOn, setNotificationsOn] = useState(true);
@@ -102,8 +97,6 @@ export default function AccountPage() {
       if (data.profile) {
         setDisplayName(data.profile.display_name);
         setHandle(data.profile.handle);
-        setTrialEndsAt(data.profile.trial_ends_at);
-        setSubscriptionStatus(data.profile.subscription_status);
         setNotificationsOn(data.profile.notifications_enabled);
         setQuietStart((data.profile.quiet_hours_start ?? "22:00").slice(0, 5));
         setQuietEnd((data.profile.quiet_hours_end ?? "07:00").slice(0, 5));
@@ -191,14 +184,6 @@ export default function AccountPage() {
   if (!authenticated) {
     return <AuthGate />;
   }
-
-  const formattedTrialEnd = trialEndsAt
-    ? new Intl.DateTimeFormat("en-IN", {
-        day: "numeric",
-        month: "long",
-        year: "numeric",
-      }).format(new Date(trialEndsAt))
-    : "—";
 
   return (
     <div className="flex flex-col">
@@ -296,40 +281,6 @@ export default function AccountPage() {
           </div>
         </section>
 
-        {/* Trial & Subscription State */}
-        <section className="bg-surface border border-border rounded-2xl p-4 space-y-3">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <CreditCard className="w-4 h-4 text-accent" />
-              <h2 className="text-sm font-semibold">Membership</h2>
-            </div>
-            <span className="text-[11px] font-medium px-2.5 py-0.5 rounded-full bg-accent-soft text-accent capitalize">
-              {subscriptionStatus === "trial"
-                ? "1-Month Trial"
-                : subscriptionStatus}
-            </span>
-          </div>
-
-          <p className="text-xs text-muted leading-relaxed">
-            Trial ends on{" "}
-            <strong className="text-foreground">{formattedTrialEnd}</strong>.
-            Choose your own subscription before expiry—no ads, ever.
-          </p>
-
-          <div className="grid grid-cols-2 gap-2">
-            <div className="rounded-xl border border-border bg-background p-3">
-              <p className="text-[11px] text-muted">Monthly</p>
-              <p className="text-base font-semibold font-mono mt-0.5">₹199</p>
-              <p className="text-[11px] text-muted">per month</p>
-            </div>
-            <div className="rounded-xl border border-accent/40 bg-accent-soft/40 p-3">
-              <p className="text-[11px] text-accent font-medium">Annual</p>
-              <p className="text-base font-semibold font-mono mt-0.5">₹2,199</p>
-              <p className="text-[11px] text-muted">per year</p>
-            </div>
-          </div>
-        </section>
-
         {/* Quiet Hours & Notification Controls */}
         <section className="bg-surface border border-border rounded-2xl p-4 space-y-3">
           <div className="flex items-center justify-between">
@@ -392,8 +343,8 @@ export default function AccountPage() {
           <div>
             <h2 className="text-sm font-semibold">Your data</h2>
             <p className="text-xs text-muted mt-0.5">
-              Export and deletion controls remain accessible even if a trial or
-              subscription expires.
+              Download a full JSON copy of your posts and activity logs, or
+              permanently delete your account.
             </p>
           </div>
 

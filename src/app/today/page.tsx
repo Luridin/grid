@@ -85,7 +85,6 @@ type TodayPayload = {
   graceWindowOpenForYesterday: boolean;
   canRescheduleStrengthThisWeek: boolean;
   canUseMonthlyForgotOverride: boolean;
-  recoveryPriceInr: number;
   last7Days: Last7DayTile[];
   optedInFriends: {
     id: string;
@@ -189,7 +188,6 @@ export default function TodayPage() {
   const [graceOpen, setGraceOpen] = useState(false);
   const [canRescheduleStrength, setCanRescheduleStrength] = useState(true);
   const [canForgotOverride, setCanForgotOverride] = useState(true);
-  const [recoveryPriceInr, setRecoveryPriceInr] = useState(29);
   const [last7Days, setLast7Days] = useState<Last7DayTile[]>([]);
   const [optedInFriends, setOptedInFriends] = useState<
     {
@@ -253,7 +251,6 @@ export default function TodayPage() {
       setGraceOpen(Boolean(data.graceWindowOpenForYesterday));
       setCanRescheduleStrength(Boolean(data.canRescheduleStrengthThisWeek));
       setCanForgotOverride(Boolean(data.canUseMonthlyForgotOverride));
-      setRecoveryPriceInr(data.recoveryPriceInr ?? 29);
       setLast7Days(data.last7Days ?? []);
       setOptedInFriends(data.optedInFriends ?? []);
       if (data.liveStreaks) {
@@ -1222,11 +1219,10 @@ export default function TodayPage() {
                     type="button"
                     disabled={recovering}
                     onClick={() => void applyRecovery("recovery")}
-                    className="w-full py-2.5 rounded-xl border border-border bg-background text-foreground text-xs font-medium inline-flex items-center justify-center gap-1.5 disabled:opacity-50"
+                    className="duo-btn-outline w-full py-2.5 text-xs inline-flex items-center justify-center gap-1.5 disabled:opacity-50"
                   >
                     <ShieldCheck className="w-4 h-4 text-grid-blue" />
-                    Apply Streak Recovery (Planned ₹{recoveryPriceInr} · ₹0 in
-                    pilot)
+                    Apply Streak Recovery (Free)
                   </button>
                 </div>
               </section>

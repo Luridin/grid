@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Suspense, use, useEffect, useState, useSyncExternalStore } from "react";
+import { Suspense, use, useEffect, useState } from "react";
 import {
   AlertCircle,
   ArrowLeft,
@@ -21,16 +21,6 @@ const DAYS = [
   { label: "Sat", value: 6 },
   { label: "Sun", value: 0 },
 ];
-
-const emptySubscribe = () => () => {};
-
-function computeTrialEndLabel() {
-  return new Intl.DateTimeFormat("en-IN", {
-    day: "numeric",
-    month: "long",
-    year: "numeric",
-  }).format(new Date(Date.now() + 30 * 24 * 60 * 60 * 1000));
-}
 
 type InviteValidation =
   | { state: "loading" }
@@ -61,12 +51,6 @@ function InviteJoinContent({
   const [password, setPassword] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
-
-  const trialEndDate = useSyncExternalStore(
-    emptySubscribe,
-    computeTrialEndLabel,
-    () => "30 days from signup"
-  );
 
   useEffect(() => {
     let active = true;
@@ -228,29 +212,19 @@ function InviteJoinContent({
             </p>
           </div>
 
-          {/* Upfront Trial & Price Disclosure required by spec */}
           <div className="bg-surface border border-border rounded-2xl p-4 space-y-2">
-            <p className="text-xs font-semibold text-foreground">
-              Clear terms before you join
-            </p>
             <ul className="text-xs text-muted space-y-1.5 leading-relaxed">
               <li className="flex items-start gap-2">
-                <CheckCircle2 className="w-3.5 h-3.5 text-accent shrink-0 mt-0.5" />
+                <CheckCircle2 className="w-3.5 h-3.5 text-grid-blue shrink-0 mt-0.5" />
                 <span>
-                  <strong className="text-foreground">1-month free trial</strong>{" "}
-                  through {trialEndDate}. No card needed to start the pilot.
+                  <strong className="text-foreground">
+                    Invite-only &amp; free
+                  </strong>{" "}
+                  — no ads, no reels, no public feeds.
                 </span>
               </li>
               <li className="flex items-start gap-2">
-                <CheckCircle2 className="w-3.5 h-3.5 text-accent shrink-0 mt-0.5" />
-                <span>
-                  After your trial, choose{" "}
-                  <strong className="text-foreground">₹199/month</strong> or{" "}
-                  <strong className="text-foreground">₹2,199/year</strong>.
-                </span>
-              </li>
-              <li className="flex items-start gap-2">
-                <Lock className="w-3.5 h-3.5 text-accent shrink-0 mt-0.5" />
+                <Lock className="w-3.5 h-3.5 text-grid-blue shrink-0 mt-0.5" />
                 <span>
                   Your habit logs stay private by default. You control what you
                   share and who can check in.
@@ -330,10 +304,10 @@ function InviteJoinContent({
             <button
               type="submit"
               disabled={submitting}
-              className="w-full py-3 rounded-xl bg-foreground text-background text-sm font-medium inline-flex items-center justify-center gap-2 disabled:opacity-50 active:scale-[0.99] transition"
+              className="duo-btn-blue w-full py-3 text-sm inline-flex items-center justify-center gap-2 disabled:opacity-50"
             >
               {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
-              Accept invite &amp; start 1-month trial
+              Accept invite &amp; join Grid
             </button>
           </form>
         </div>
