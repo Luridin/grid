@@ -4,16 +4,22 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Suspense, useEffect } from "react";
 import { motion } from "framer-motion";
-import { CalendarCheck2, Clock, Grid2x2, UserRound, Users } from "lucide-react";
 import { applyTheme, getStoredTheme } from "@/lib/theme";
 import { LiveStreakProvider } from "@/components/LiveStreakProvider";
+import {
+  AccountNavIcon,
+  CircleNavIcon,
+  FeedNavIcon,
+  TimelineNavIcon,
+  TodayNavIcon,
+} from "@/components/NavIcons";
 
 const NAV_ITEMS = [
-  { href: "/", label: "Feed", icon: Grid2x2 },
-  { href: "/circle", label: "Circle", icon: Users },
-  { href: "/today", label: "Today", icon: CalendarCheck2 },
-  { href: "/timeline", label: "Timeline", icon: Clock },
-  { href: "/account", label: "Account", icon: UserRound },
+  { href: "/", label: "Feed", Icon: FeedNavIcon },
+  { href: "/circle", label: "Circle", Icon: CircleNavIcon },
+  { href: "/today", label: "Today", Icon: TodayNavIcon },
+  { href: "/timeline", label: "Timeline", Icon: TimelineNavIcon },
+  { href: "/account", label: "Account", Icon: AccountNavIcon },
 ] as const;
 
 const HIDE_NAV_PREFIXES = ["/invite", "/login"];
@@ -42,7 +48,7 @@ function MobileShellContent({ children }: { children: React.ReactNode }) {
           className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-[430px] bg-surface/85 backdrop-blur-xl border-t border-border pb-safe pt-2 px-3 z-40"
         >
           <ul className="grid grid-cols-5">
-            {NAV_ITEMS.map(({ href, label, icon: Icon }) => {
+            {NAV_ITEMS.map(({ href, label, Icon }) => {
               const active =
                 href === "/" ? pathname === "/" : pathname.startsWith(href);
 
@@ -57,13 +63,11 @@ function MobileShellContent({ children }: { children: React.ReactNode }) {
                     }`}
                   >
                     <motion.span
-                      animate={{ scale: active ? 1.08 : 1 }}
+                      animate={{ scale: active ? 1.1 : 1, y: active ? -1 : 0 }}
+                      whileTap={{ scale: 0.9 }}
                       transition={DOCK_SPRING}
                     >
-                      <Icon
-                        className="w-[21px] h-[21px]"
-                        strokeWidth={active ? 2.3 : 1.7}
-                      />
+                      <Icon active={active} />
                     </motion.span>
                     <span
                       className={`text-[10px] tracking-tight ${
