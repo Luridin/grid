@@ -1,9 +1,16 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import {
   Bell,
+  Camera,
   Download,
   Loader2,
   LogOut,
@@ -17,8 +24,17 @@ import {
 import { AuthGate } from "@/components/AuthGate";
 import { useLiveStreaks } from "@/components/LiveStreakProvider";
 import { UserIdentity } from "@/components/UserIdentity";
-import { MemberAvatar } from "@/components/MemberAvatar";
-import { clearClientCache, getCached, setCached } from "@/lib/client-cache";
+import {
+  clearLocalAvatarOverrides,
+  MemberAvatar,
+  setLocalAvatarOverride,
+} from "@/components/MemberAvatar";
+import {
+  clearClientCache,
+  deleteCached,
+  getCached,
+  setCached,
+} from "@/lib/client-cache";
 import type { LiveStreakBadgeData } from "@/lib/live-streaks";
 import {
   applyTheme,
@@ -32,6 +48,7 @@ type AccountPayload = {
   authenticated: boolean;
   userId?: string;
   email?: string;
+  avatarUrl?: string | null;
   liveStreak?: LiveStreakBadgeData;
   profile?: {
     display_name: string;
@@ -42,6 +59,31 @@ type AccountPayload = {
     quiet_hours_end: string;
   } | null;
 };
+
+async function compressAvatarFile(file: File): Promise<File> {
+  const bitmap = await createImageBitmap(file);
+  try {
+    const size = 256;
+    const canvas = document.createElement("canvas");
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return file;
+
+    const minSide = Math.min(bitmap.width, bitmap.height);
+    const sx = (bitmap.width - minSide) / 2;
+    const sy = (bitmap.height - minSide) / 2;
+    ctx.drawImage(bitmap, sx, sy, minSide, minSide, 0, 0, size, size);
+
+    const blob = await new Promise<Blob | null>((resolve) =>
+      canvas.toBlob(resolve, "image/jpeg", 0.84)
+    );
+    if (!blob) return file;
+    return new File([blob], "avatar.jpg", { type: "image/jpeg" });
+  } finally {
+    bitmap.close();
+  }
+}
 
 const emptySubscribe = () => () => {};
 
@@ -87,6 +129,12 @@ export default function AccountPage() {
     LiveStreakBadgeData | undefined
   >(cached?.liveStreak);
   const [email, setEmail] = useState(cached?.email ?? "");
+  const [avatarUrl, setAvatarUrl] = useState<string | null>(
+    cached?.avatarUrl ?? null
+  );
+  const [avatarBusy, setAvatarBusy] = useState(false);
+  const [avatarError, setAvatarError] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [displayName, setDisplayName] = useState(
     cached?.profile?.display_name ?? ""
   );
@@ -120,6 +168,7 @@ export default function AccountPage() {
       setAuthenticated(true);
       setUserId(data.userId ?? null);
       setEmail(data.email ?? "");
+      setAvatarUrl(data.avatarUrl ?? null);
       if (data.userId && data.liveStreak) {
         setInitialStreak(data.liveStreak);
         setLiveStreak(data.userId, data.liveStreak);
@@ -225,8 +274,90 @@ export default function AccountPage() {
     }
   }
 
+  async function handleAvatarChange(
+    e: React.ChangeEvent<HTMLInputElement>
+  ) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file || !userId) return;
+
+    setAvatarError(null);
+    setAvatarBusy(true);
+    const previewUrl = URL.createObjectURL(file);
+    const previousUrl = avatarUrl;
+    setAvatarUrl(previewUrl);
+    setLocalAvatarOverride(userId, previewUrl);
+
+    try {
+      let uploadFile = file;
+      try {
+        uploadFile = await compressAvatarFile(file);
+      } catch {
+        // Fallback to original file if createImageBitmap fails on an exotic format
+      }
+
+      const formData = new FormData();
+      formData.append("file", uploadFile);
+
+      const res = await fetch("/api/account/avatar", {
+        method: "POST",
+        body: formData,
+      });
+      const data = (await res.json()) as {
+        ok?: boolean;
+        avatarUrl?: string;
+        error?: string;
+      };
+
+      if (!res.ok || !data.avatarUrl) {
+        setAvatarUrl(previousUrl);
+        setLocalAvatarOverride(userId, previousUrl);
+        setAvatarError(data.error || "Could not upload photo.");
+        return;
+      }
+
+      setAvatarUrl(data.avatarUrl);
+      setLocalAvatarOverride(userId, data.avatarUrl);
+      deleteCached(["account", "feed", "circle", "timeline", "today"]);
+    } catch {
+      setAvatarUrl(previousUrl);
+      setLocalAvatarOverride(userId, previousUrl);
+      setAvatarError("Network error while uploading photo.");
+    } finally {
+      URL.revokeObjectURL(previewUrl);
+      setAvatarBusy(false);
+    }
+  }
+
+  async function handleRemoveAvatar() {
+    if (!userId || !avatarUrl) return;
+    setAvatarError(null);
+    setAvatarBusy(true);
+    const previousUrl = avatarUrl;
+    setAvatarUrl(null);
+    setLocalAvatarOverride(userId, null);
+
+    try {
+      const res = await fetch("/api/account/avatar", { method: "DELETE" });
+      if (!res.ok) {
+        setAvatarUrl(previousUrl);
+        setLocalAvatarOverride(userId, previousUrl);
+        setAvatarError("Could not remove photo.");
+        return;
+      }
+      deleteCached(["account", "feed", "circle", "timeline", "today"]);
+    } catch {
+      setAvatarUrl(previousUrl);
+      setLocalAvatarOverride(userId, previousUrl);
+      setAvatarError("Network error while removing photo.");
+    } finally {
+      setAvatarBusy(false);
+    }
+  }
+
   async function handleLogout() {
     clearClientCache();
+    clearLocalAvatarOverrides();
     await fetch("/api/auth/logout", { method: "POST" });
     setAuthenticated(false);
     router.refresh();
@@ -242,6 +373,7 @@ export default function AccountPage() {
     const res = await fetch("/api/account", { method: "DELETE" });
     if (res.ok) {
       clearClientCache();
+      clearLocalAvatarOverrides();
       setAuthenticated(false);
       router.push("/");
       router.refresh();
@@ -279,24 +411,80 @@ export default function AccountPage() {
 
       <div className="px-4 py-4 space-y-5">
         {/* Obsidian Member Profile Card */}
-        <section className="rounded-3xl bg-obsidian text-white bg-dot-grid-dark border border-white/10 p-5 shadow-[0_14px_32px_rgba(11,13,17,0.22)] flex items-center gap-3.5">
-          <MemberAvatar
-            seed={userId}
-            name={displayName || "Member"}
-            size="lg"
-          />
-          <div className="min-w-0">
-            <UserIdentity
-              userId={userId}
-              name={displayName || "Member"}
-              initialStreak={initialStreak}
-              size="md"
-              className="[&_span:first-child]:text-white"
+        <section className="rounded-3xl bg-obsidian text-white bg-dot-grid-dark border border-white/10 p-5 shadow-[0_14px_32px_rgba(11,13,17,0.22)] space-y-3">
+          <div className="flex items-center gap-3.5">
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              onChange={(e) => void handleAvatarChange(e)}
+              className="hidden"
             />
-            <p className="text-xs text-white/55 font-mono truncate mt-0.5">
-              @{handle} · {email}
-            </p>
+            <button
+              type="button"
+              disabled={avatarBusy}
+              onClick={() => fileInputRef.current?.click()}
+              aria-label={avatarUrl ? "Change profile photo" : "Add profile photo"}
+              className="relative group shrink-0 rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-grid-blue disabled:opacity-60"
+            >
+              <MemberAvatar
+                seed={userId}
+                name={displayName || "Member"}
+                avatarUrl={avatarUrl}
+                size="lg"
+                className="ring-2 ring-white/20 group-hover:ring-grid-blue transition"
+              />
+              <span className="absolute -bottom-0.5 -right-0.5 w-6 h-6 rounded-full bg-grid-blue text-white flex items-center justify-center ring-2 ring-obsidian shadow-xs">
+                {avatarBusy ? (
+                  <Loader2 className="w-3 h-3 animate-spin" />
+                ) : (
+                  <Camera className="w-3 h-3" />
+                )}
+              </span>
+            </button>
+
+            <div className="min-w-0 flex-1">
+              <UserIdentity
+                userId={userId}
+                name={displayName || "Member"}
+                initialStreak={initialStreak}
+                size="md"
+                className="[&_span:first-child]:text-white"
+              />
+              <p className="text-xs text-white/55 font-mono truncate mt-0.5">
+                @{handle} · {email}
+              </p>
+              <div className="flex items-center gap-2 mt-2">
+                <button
+                  type="button"
+                  disabled={avatarBusy}
+                  onClick={() => fileInputRef.current?.click()}
+                  className="text-[11px] font-semibold px-2.5 py-1 rounded-full bg-white/10 hover:bg-white/15 border border-white/15 text-white transition disabled:opacity-50"
+                >
+                  {avatarBusy
+                    ? "Saving..."
+                    : avatarUrl
+                      ? "Change photo"
+                      : "Add photo"}
+                </button>
+                {avatarUrl && !avatarBusy && (
+                  <button
+                    type="button"
+                    onClick={() => void handleRemoveAvatar()}
+                    className="text-[11px] font-medium text-white/55 hover:text-white transition"
+                  >
+                    Remove
+                  </button>
+                )}
+              </div>
+            </div>
           </div>
+
+          {avatarError && (
+            <p className="text-xs text-red-300 bg-red-950/60 border border-red-800/60 rounded-xl px-3 py-2">
+              {avatarError}
+            </p>
+          )}
         </section>
 
         {/* Grouped Preferences Panel */}

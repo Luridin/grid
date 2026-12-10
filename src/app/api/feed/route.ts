@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { fetchLiveStreaksMap } from "@/lib/live-streaks";
+import { fetchAvatarsMap } from "@/lib/avatars";
 
 export async function GET() {
   const supabase = await createServerSupabaseClient();
@@ -71,9 +72,10 @@ export async function GET() {
     }
   }
 
-  // Fetch live streaks and grouped reactions in parallel (graceful fallback if migration 005 isn't applied yet)
-  const [streakMap, reactionsResult] = await Promise.all([
+  // Fetch live streaks, avatars, and grouped reactions in parallel (graceful fallback if migrations 005/006 aren't applied yet)
+  const [streakMap, avatarMap, reactionsResult] = await Promise.all([
     fetchLiveStreaksMap(supabase, streakUserIds),
+    fetchAvatarsMap(supabase, streakUserIds),
     postIds.length > 0
       ? supabase
           .from("post_reactions")
@@ -113,6 +115,7 @@ export async function GET() {
           id: r.id,
           authorId: r.author_id,
           authorName: respAuthor?.display_name ?? "Member",
+          authorAvatarUrl: avatarMap.get(r.author_id) ?? null,
           authorStreak: streakMap.get(r.author_id) ?? {
             currentStreak: 0,
             todayStatus: "PENDING" as const,
@@ -136,6 +139,7 @@ export async function GET() {
       authorId: post.author_id,
       authorName: authorRecord?.display_name ?? "Member",
       authorHandle: authorRecord?.handle ?? "member",
+      authorAvatarUrl: avatarMap.get(post.author_id) ?? null,
       authorStreak: streakMap.get(post.author_id) ?? {
         currentStreak: 0,
         todayStatus: "PENDING" as const,
@@ -154,7 +158,9 @@ export async function GET() {
   return NextResponse.json(
     {
       authenticated: true,
-      profile,
+      profile: profile
+        ? { ...profile, avatarUrl: avatarMap.get(user.id) ?? null }
+        : null,
       friendCount: friendCount ?? 0,
       liveStreaks,
       posts,

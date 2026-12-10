@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { fetchLiveStreaksMap } from "@/lib/live-streaks";
+import { fetchAvatarsMap } from "@/lib/avatars";
 
 export async function GET() {
   const supabase = await createServerSupabaseClient();
@@ -54,7 +55,10 @@ export async function GET() {
       streakIds.push(r.author_id);
     }
   }
-  const streakMap = await fetchLiveStreaksMap(supabase, streakIds);
+  const [streakMap, avatarMap] = await Promise.all([
+    fetchLiveStreaksMap(supabase, streakIds),
+    fetchAvatarsMap(supabase, streakIds),
+  ]);
   const liveStreaks = Object.fromEntries(streakMap.entries());
 
   const posts = (rawPosts ?? []).map((post) => {
@@ -70,6 +74,7 @@ export async function GET() {
           id: r.id,
           authorId: r.author_id,
           authorName: respAuthor?.display_name ?? "Member",
+          authorAvatarUrl: avatarMap.get(r.author_id) ?? null,
           authorStreak: streakMap.get(r.author_id) ?? {
             currentStreak: 0,
             todayStatus: "PENDING" as const,
@@ -93,6 +98,7 @@ export async function GET() {
     {
       authenticated: true,
       userId: user.id,
+      avatarUrl: avatarMap.get(user.id) ?? null,
       profile,
       liveStreaks,
       posts,

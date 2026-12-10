@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 import { fetchLiveStreaksMap } from "@/lib/live-streaks";
+import { avatarStoragePath, fetchAvatarsMap } from "@/lib/avatars";
 
 export async function GET() {
   const supabase = await createServerSupabaseClient();
@@ -25,17 +26,22 @@ export async function GET() {
     return NextResponse.json({ error: error.message }, { status: 500 });
   }
 
-  const streakMap = await fetchLiveStreaksMap(supabase, [user.id]);
+  const [streakMap, avatarMap] = await Promise.all([
+    fetchLiveStreaksMap(supabase, [user.id]),
+    fetchAvatarsMap(supabase, [user.id]),
+  ]);
   const liveStreak = streakMap.get(user.id) ?? {
     currentStreak: 0,
     todayStatus: "PENDING" as const,
   };
+  const avatarUrl = avatarMap.get(user.id) ?? null;
 
   return NextResponse.json(
     {
       authenticated: true,
       userId: user.id,
       email: user.email,
+      avatarUrl,
       profile,
       liveStreak,
     },
@@ -119,6 +125,7 @@ export async function DELETE() {
     const paths = mediaFiles.map((f) => `${user.id}/${f.name}`);
     await admin.storage.from("post-media").remove(paths);
   }
+  await admin.storage.from("post-media").remove([avatarStoragePath(user.id)]);
 
   // Delete auth user (cascades profiles, posts, logs, commitments, connections)
   const { error } = await admin.auth.admin.deleteUser(user.id);

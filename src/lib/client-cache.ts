@@ -13,6 +13,12 @@ export function setCached<T>(key: string, value: T): void {
   cache.set(key, value);
 }
 
+export function deleteCached(keys: string[]): void {
+  for (const key of keys) {
+    cache.delete(key);
+  }
+}
+
 export function clearClientCache(): void {
   cache.clear();
 }

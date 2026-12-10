@@ -3,6 +3,7 @@ import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { reconcileDailyState } from "@/lib/gamification";
 import { shiftIsoDate } from "@/lib/habit-metrics";
 import { fetchLiveStreaksMap } from "@/lib/live-streaks";
+import { fetchAvatarsMap } from "@/lib/avatars";
 
 export async function GET(request: Request) {
   const supabase = await createServerSupabaseClient();
@@ -45,10 +46,13 @@ export async function GET(request: Request) {
   ]);
 
   const optedInFriendIds = (nudgeRows ?? []).map((r) => r.friend_id);
-  const friendStreakMap =
+  const [friendStreakMap, friendAvatarMap] =
     optedInFriendIds.length > 0
-      ? await fetchLiveStreaksMap(supabase, optedInFriendIds)
-      : new Map();
+      ? await Promise.all([
+          fetchLiveStreaksMap(supabase, optedInFriendIds),
+          fetchAvatarsMap(supabase, optedInFriendIds),
+        ])
+      : [new Map(), new Map<string, string | null>()];
 
   friendStreakMap.set(user.id, {
     currentStreak: state.streak.current_streak,
@@ -63,6 +67,7 @@ export async function GET(request: Request) {
         id: friend.id,
         displayName: friend.display_name,
         handle: friend.handle,
+        avatarUrl: friendAvatarMap.get(friend.id) ?? null,
         liveStreak: friendStreakMap.get(friend.id) ?? {
           currentStreak: 0,
           todayStatus: "PENDING" as const,

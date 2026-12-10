@@ -15,6 +15,7 @@ type NotificationItem = {
   actorId: string;
   actorName: string;
   actorHandle: string;
+  actorAvatarUrl?: string | null;
   actorStreak?: LiveStreakBadgeData;
   kind: "reaction" | "reply" | "nudge" | "intro_request" | "intro_accepted";
   postId: string | null;
@@ -180,6 +181,7 @@ export function ActivityBellButton() {
                         <MemberAvatar
                           seed={n.actorId}
                           name={n.actorName}
+                          avatarUrl={n.actorAvatarUrl}
                           size="sm"
                         />
                         <div className="flex-1 min-w-0 text-xs leading-relaxed">

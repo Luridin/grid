@@ -30,6 +30,7 @@ type FriendRow = {
   id: string;
   displayName: string;
   handle: string;
+  avatarUrl?: string | null;
   nudgeOptIn: boolean;
   liveStreak?: LiveStreakBadgeData;
 };
@@ -39,6 +40,7 @@ type PendingIntro = {
   otherUserId: string;
   otherName: string;
   otherHandle: string;
+  otherAvatarUrl?: string | null;
   introducerName: string | null;
   iAccepted: boolean;
   createdAt: string;
@@ -382,6 +384,7 @@ export default function CirclePage() {
                     <MemberAvatar
                       seed={intro.otherUserId}
                       name={intro.otherName}
+                      avatarUrl={intro.otherAvatarUrl}
                       size="md"
                     />
                     <div className="min-w-0">
@@ -453,6 +456,7 @@ export default function CirclePage() {
                     <MemberAvatar
                       seed={friend.id}
                       name={friend.displayName}
+                      avatarUrl={friend.avatarUrl}
                       size="md"
                     />
                     <UserIdentity

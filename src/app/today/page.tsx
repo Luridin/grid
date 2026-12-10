@@ -31,6 +31,7 @@ import {
   OdometerNumber,
   StreakPill,
 } from "@/components/UserIdentity";
+import { MemberAvatar } from "@/components/MemberAvatar";
 import { playDailyCompleteChime, playHabitPop } from "@/lib/sound";
 import { getCached, setCached } from "@/lib/client-cache";
 import type { TrackingMethod } from "@/lib/activities";
@@ -84,6 +85,7 @@ type TodayPayload = {
     id: string;
     displayName: string;
     handle: string;
+    avatarUrl?: string | null;
     liveStreak?: LiveStreakBadgeData;
   }[];
   liveStreaks?: Record<string, LiveStreakBadgeData>;
@@ -211,6 +213,7 @@ export default function TodayPage() {
       id: string;
       displayName: string;
       handle: string;
+      avatarUrl?: string | null;
       liveStreak?: LiveStreakBadgeData;
     }[]
   >(cachedToday?.optedInFriends ?? []);
@@ -1284,12 +1287,18 @@ export default function TodayPage() {
                         onClick={() =>
                           void sendNudge(friend.id, friend.displayName)
                         }
-                        className={`px-3.5 py-2 rounded-full text-xs font-semibold border inline-flex items-center gap-2 transition ${
+                        className={`pl-2 pr-3 py-1.5 rounded-full text-xs font-semibold border inline-flex items-center gap-2 transition ${
                           sent
                             ? "bg-grid-blue text-white border-grid-blue"
                             : "bg-surface border-border text-foreground hover:border-grid-blue/50"
                         }`}
                       >
+                        <MemberAvatar
+                          seed={friend.id}
+                          name={friend.displayName}
+                          avatarUrl={friend.avatarUrl}
+                          size="xs"
+                        />
                         <span>{sent ? `Pinged ${friend.displayName}` : friend.displayName}</span>
                         <StreakPill
                           streak={friendLive.currentStreak}

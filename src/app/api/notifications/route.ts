@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { fetchLiveStreaksMap } from "@/lib/live-streaks";
+import { fetchAvatarsMap } from "@/lib/avatars";
 
 export async function GET() {
   const supabase = await createServerSupabaseClient();
@@ -44,7 +45,10 @@ export async function GET() {
   }
 
   const actorIds = (rows ?? []).map((r) => r.actor_id);
-  const streakMap = await fetchLiveStreaksMap(supabase, actorIds);
+  const [streakMap, avatarMap] = await Promise.all([
+    fetchLiveStreaksMap(supabase, actorIds),
+    fetchAvatarsMap(supabase, actorIds),
+  ]);
 
   const notifications = (rows ?? []).map((r) => {
     const actor = Array.isArray(r.actor) ? r.actor[0] : r.actor;
@@ -53,6 +57,7 @@ export async function GET() {
       actorId: r.actor_id,
       actorName: actor?.display_name ?? "A friend",
       actorHandle: actor?.handle ?? "member",
+      actorAvatarUrl: avatarMap.get(r.actor_id) ?? null,
       actorStreak: streakMap.get(r.actor_id) ?? {
         currentStreak: 0,
         todayStatus: "PENDING" as const,

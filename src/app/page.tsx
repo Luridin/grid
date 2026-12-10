@@ -30,6 +30,7 @@ type FeedResponse = {
   id: string;
   authorId: string;
   authorName: string;
+  authorAvatarUrl?: string | null;
   authorStreak?: LiveStreakBadgeData;
   body: string;
   createdAt: string;
@@ -40,6 +41,7 @@ type FeedPost = {
   authorId: string;
   authorName: string;
   authorHandle: string;
+  authorAvatarUrl?: string | null;
   authorStreak?: LiveStreakBadgeData;
   isMine: boolean;
   kind: "photo" | "checkin";
@@ -58,6 +60,7 @@ type FeedPayload = {
     display_name: string;
     handle: string;
     circle_id: string;
+    avatarUrl?: string | null;
   };
   friendCount?: number;
   liveStreaks?: Record<string, LiveStreakBadgeData>;
@@ -96,6 +99,7 @@ export default function FeedPage() {
   const [myProfile, setMyProfile] = useState<{
     id?: string;
     display_name: string;
+    avatarUrl?: string | null;
   } | null>(cachedFeed?.profile ?? null);
   const [friendCount, setFriendCount] = useState(cachedFeed?.friendCount ?? 0);
   const [posts, setPosts] = useState<FeedPost[]>(cachedFeed?.posts ?? []);
@@ -472,6 +476,7 @@ export default function FeedPage() {
       id: optimisticId,
       authorId: myProfile?.id ?? "",
       authorName: myProfile?.display_name ?? "You",
+      authorAvatarUrl: myProfile?.avatarUrl ?? null,
       body: text,
       createdAt: new Date().toISOString(),
     };
@@ -703,6 +708,7 @@ export default function FeedPage() {
                           <MemberAvatar
                             seed={activePost.authorId}
                             name={activePost.authorName}
+                            avatarUrl={activePost.authorAvatarUrl}
                             size="sm"
                           />
                           <div className="min-w-0">
@@ -810,22 +816,31 @@ export default function FeedPage() {
                         activePost.responses.map((reply) => (
                           <div
                             key={reply.id}
-                            className="text-xs leading-relaxed flex items-baseline justify-between gap-2 py-1"
+                            className="text-xs leading-relaxed flex items-start justify-between gap-2 py-1"
                           >
-                            <div className="min-w-0">
-                              <UserIdentity
-                                userId={reply.authorId}
+                            <div className="flex items-start gap-2 min-w-0">
+                              <MemberAvatar
+                                seed={reply.authorId}
                                 name={reply.authorName}
-                                initialStreak={reply.authorStreak}
+                                avatarUrl={reply.authorAvatarUrl}
                                 size="xs"
-                                inline
-                                className="mr-1.5"
+                                className="mt-0.5"
                               />
-                              <span className="text-foreground/90">
-                                {reply.body}
-                              </span>
+                              <div className="min-w-0">
+                                <UserIdentity
+                                  userId={reply.authorId}
+                                  name={reply.authorName}
+                                  initialStreak={reply.authorStreak}
+                                  size="xs"
+                                  inline
+                                  className="mr-1.5"
+                                />
+                                <span className="text-foreground/90">
+                                  {reply.body}
+                                </span>
+                              </div>
                             </div>
-                            <span className="font-mono text-[10px] text-muted shrink-0">
+                            <span className="font-mono text-[10px] text-muted shrink-0 mt-0.5">
                               {formatRelativeTime(reply.createdAt)}
                             </span>
                           </div>

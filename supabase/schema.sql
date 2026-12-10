@@ -10,6 +10,7 @@ CREATE TABLE IF NOT EXISTS public.profiles (
   id uuid PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
   display_name text NOT NULL,
   handle text NOT NULL UNIQUE,
+  avatar_url text,
   timezone text NOT NULL DEFAULT 'Asia/Kolkata',
   circle_id text NOT NULL DEFAULT 'circle_1',
 

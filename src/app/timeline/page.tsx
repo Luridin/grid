@@ -5,6 +5,7 @@ import { Loader2, Trash2 } from "lucide-react";
 import { AuthGate } from "@/components/AuthGate";
 import { useLiveStreaks } from "@/components/LiveStreakProvider";
 import { UserIdentity } from "@/components/UserIdentity";
+import { MemberAvatar } from "@/components/MemberAvatar";
 import { getCached, setCached } from "@/lib/client-cache";
 import type { LiveStreakBadgeData } from "@/lib/live-streaks";
 
@@ -12,6 +13,7 @@ type TimelineResponse = {
   id: string;
   authorId: string;
   authorName: string;
+  authorAvatarUrl?: string | null;
   authorStreak?: LiveStreakBadgeData;
   body: string;
   createdAt: string;
@@ -29,6 +31,7 @@ type TimelinePost = {
 type TimelinePayload = {
   authenticated: boolean;
   userId?: string;
+  avatarUrl?: string | null;
   profile?: {
     display_name: string;
     handle: string;
@@ -54,6 +57,9 @@ export default function TimelinePage() {
     Boolean(cached?.authenticated)
   );
   const [userId, setUserId] = useState<string | null>(cached?.userId ?? null);
+  const [avatarUrl, setAvatarUrl] = useState<string | null>(
+    cached?.avatarUrl ?? null
+  );
   const [displayName, setDisplayName] = useState(
     cached?.profile?.display_name ?? ""
   );
@@ -73,6 +79,7 @@ export default function TimelinePage() {
       setCached("timeline", data);
       setAuthenticated(true);
       setUserId(data.userId ?? null);
+      setAvatarUrl(data.avatarUrl ?? null);
       setDisplayName(data.profile?.display_name ?? "");
       if (data.liveStreaks) {
         hydrateStreaks(data.liveStreaks);
@@ -124,7 +131,13 @@ export default function TimelinePage() {
   return (
     <div className="flex flex-col">
       <header className="sticky top-0 z-30 bg-background/85 backdrop-blur-xl border-b border-border/70 px-5 pt-safe pb-3 flex items-center justify-between gap-2">
-        <div className="min-w-0">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <MemberAvatar
+            seed={userId}
+            name={displayName || "Timeline"}
+            avatarUrl={avatarUrl}
+            size="sm"
+          />
           <UserIdentity
             userId={userId}
             name={displayName || "Timeline"}
@@ -188,18 +201,30 @@ export default function TimelinePage() {
                 )}
 
                 {post.responses.length > 0 && (
-                  <div className="pt-2.5 border-t border-border space-y-1.5">
+                  <div className="pt-2.5 border-t border-border space-y-2">
                     {post.responses.map((r) => (
-                      <div key={r.id} className="text-xs leading-relaxed">
-                        <UserIdentity
-                          userId={r.authorId}
+                      <div
+                        key={r.id}
+                        className="text-xs leading-relaxed flex items-start gap-2"
+                      >
+                        <MemberAvatar
+                          seed={r.authorId}
                           name={r.authorName}
-                          initialStreak={r.authorStreak}
+                          avatarUrl={r.authorAvatarUrl}
                           size="xs"
-                          inline
-                          className="mr-1.5"
+                          className="mt-0.5"
                         />
-                        <span className="text-foreground/85">{r.body}</span>
+                        <div className="min-w-0">
+                          <UserIdentity
+                            userId={r.authorId}
+                            name={r.authorName}
+                            initialStreak={r.authorStreak}
+                            size="xs"
+                            inline
+                            className="mr-1.5"
+                          />
+                          <span className="text-foreground/85">{r.body}</span>
+                        </div>
                       </div>
                     ))}
                   </div>
