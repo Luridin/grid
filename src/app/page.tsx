@@ -17,6 +17,7 @@ import {
 import { AuthGate } from "@/components/AuthGate";
 import { useLiveStreaks } from "@/components/LiveStreakProvider";
 import { UserIdentity } from "@/components/UserIdentity";
+import { getCached, setCached } from "@/lib/client-cache";
 import type { LiveStreakBadgeData } from "@/lib/live-streaks";
 
 type FeedResponse = {
@@ -46,6 +47,7 @@ type FeedPost = {
 type FeedPayload = {
   authenticated: boolean;
   profile?: {
+    id?: string;
     display_name: string;
     handle: string;
     circle_id: string;
@@ -74,11 +76,20 @@ function formatRelativeTime(iso: string) {
 
 export default function FeedPage() {
   const { hydrateStreaks } = useLiveStreaks();
-  const [loading, setLoading] = useState(true);
-  const [authenticated, setAuthenticated] = useState(false);
-  const [circleId, setCircleId] = useState("circle_1");
-  const [friendCount, setFriendCount] = useState(0);
-  const [posts, setPosts] = useState<FeedPost[]>([]);
+  const cachedFeed = getCached<FeedPayload>("feed");
+  const [loading, setLoading] = useState(!cachedFeed);
+  const [authenticated, setAuthenticated] = useState(
+    Boolean(cachedFeed?.authenticated)
+  );
+  const [myProfile, setMyProfile] = useState<{
+    id?: string;
+    display_name: string;
+  } | null>(cachedFeed?.profile ?? null);
+  const [circleId, setCircleId] = useState(
+    cachedFeed?.profile?.circle_id ?? "circle_1"
+  );
+  const [friendCount, setFriendCount] = useState(cachedFeed?.friendCount ?? 0);
+  const [posts, setPosts] = useState<FeedPost[]>(cachedFeed?.posts ?? []);
   const [currentIndex, setCurrentIndex] = useState(0);
 
   // Refs for zero-jank 60fps swipe animations across the entire screen
@@ -112,7 +123,9 @@ export default function FeedPage() {
         setLoading(false);
         return;
       }
+      setCached("feed", data);
       setAuthenticated(true);
+      setMyProfile(data.profile ?? null);
       setCircleId(data.profile?.circle_id ?? "circle_1");
       setFriendCount(data.friendCount ?? 0);
       if (data.liveStreaks) {
@@ -454,14 +467,45 @@ export default function FeedPage() {
     const text = (replyDrafts[postId] ?? "").trim();
     if (!text) return;
 
+    const optimisticId = `optimistic-${Date.now()}`;
+    const optimisticReply: FeedResponse = {
+      id: optimisticId,
+      authorId: myProfile?.id ?? "",
+      authorName: myProfile?.display_name ?? "You",
+      body: text,
+      createdAt: new Date().toISOString(),
+    };
+
+    // Instant 0ms optimistic comment append
     setReplyDrafts((prev) => ({ ...prev, [postId]: "" }));
+    setPosts((prev) =>
+      prev.map((p) =>
+        p.id === postId
+          ? { ...p, responses: [...p.responses, optimisticReply] }
+          : p
+      )
+    );
+
     const res = await fetch(`/api/posts/${postId}/responses`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ body: text }),
     });
-    if (res.ok) {
-      await loadFeed();
+    if (!res.ok) {
+      // Rollback on failure
+      setPosts((prev) =>
+        prev.map((p) =>
+          p.id === postId
+            ? {
+                ...p,
+                responses: p.responses.filter((r) => r.id !== optimisticId),
+              }
+            : p
+        )
+      );
+      setReplyDrafts((prev) => ({ ...prev, [postId]: text }));
+    } else {
+      void loadFeed();
     }
   }
 

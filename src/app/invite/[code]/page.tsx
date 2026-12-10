@@ -11,6 +11,7 @@ import {
   Lock,
   ShieldCheck,
 } from "lucide-react";
+import { clearClientCache } from "@/lib/client-cache";
 
 const DAYS = [
   { label: "Mon", value: 1 },
@@ -134,6 +135,7 @@ function InviteJoinContent({
         return;
       }
 
+      clearClientCache();
       if (data.requiresLogin) {
         router.push("/login");
       } else {

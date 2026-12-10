@@ -1,12 +1,12 @@
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { reconcileDailyState } from "@/lib/gamification";
 import { shiftIsoDate } from "@/lib/habit-metrics";
 
 type LogBody = {
   commitmentId?: string;
-  localDate?: string; // Target date being logged (today, or yesterday during 00:00-02:00 grace window)
-  currentLocalDate?: string; // Today's device local date
+  localDate?: string;
+  currentLocalDate?: string;
   localHour?: number;
   status?: "in_progress" | "completed" | "rescheduled" | "missed" | "recovered";
   durationMinutes?: number | null;
@@ -48,7 +48,6 @@ export async function POST(request: Request) {
       ? body.localHour
       : 12;
 
-  // Enforce 2-hour grace window if attempting to log for yesterday
   const yesterdayIso = shiftIsoDate(currentLocalDate, -1);
   if (targetDate !== currentLocalDate) {
     if (targetDate !== yesterdayIso || localHour >= 2) {
@@ -72,38 +71,50 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Invalid log status." }, { status: 400 });
   }
 
-  const { data: commitment } = await supabase
-    .from("commitments")
-    .select("id, daily_target, tracking_method")
-    .eq("id", body.commitmentId ?? "")
-    .eq("user_id", user.id)
-    .maybeSingle();
+  const commitmentId = body.commitmentId ?? "";
+
+  // Single parallel batch for validation & locked-target lookup
+  const [
+    { data: commitment },
+    { data: targetSummary },
+    { data: existing },
+    { data: profile },
+  ] = await Promise.all([
+    supabase
+      .from("commitments")
+      .select("id, daily_target, tracking_method")
+      .eq("id", commitmentId)
+      .eq("user_id", user.id)
+      .maybeSingle(),
+    supabase
+      .from("daily_summaries")
+      .select("locked_targets")
+      .eq("user_id", user.id)
+      .eq("local_date", targetDate)
+      .maybeSingle(),
+    supabase
+      .from("activity_logs")
+      .select("id, status, originally_missed")
+      .eq("user_id", user.id)
+      .eq("commitment_id", commitmentId)
+      .eq("local_date", targetDate)
+      .maybeSingle(),
+    supabase
+      .from("profiles")
+      .select("circle_id")
+      .eq("id", user.id)
+      .maybeSingle(),
+  ]);
 
   if (!commitment) {
     return NextResponse.json({ error: "Activity not found." }, { status: 404 });
   }
-
-  // Respect locked target if one exists for targetDate (T+1 Lock)
-  const { data: targetSummary } = await supabase
-    .from("daily_summaries")
-    .select("locked_targets")
-    .eq("user_id", user.id)
-    .eq("local_date", targetDate)
-    .maybeSingle();
 
   const lockedTargets =
     (targetSummary?.locked_targets as Record<string, number> | null) ?? {};
   const effectiveTarget =
     lockedTargets[commitment.id] ??
     (commitment.daily_target !== null ? Number(commitment.daily_target) : null);
-
-  const { data: existing } = await supabase
-    .from("activity_logs")
-    .select("id, status, originally_missed")
-    .eq("user_id", user.id)
-    .eq("commitment_id", commitment.id)
-    .eq("local_date", targetDate)
-    .maybeSingle();
 
   const originallyMissed =
     existing?.originally_missed ||
@@ -124,7 +135,6 @@ export async function POST(request: Request) {
       ? Math.round(body.amount * 100) / 100
       : null;
 
-  // Auto-evaluate DONE when logged_value >= effectiveTarget
   let finalStatus = requestedStatus;
   if (
     finalStatus === "in_progress" &&
@@ -166,27 +176,7 @@ export async function POST(request: Request) {
     );
   }
 
-  const { data: profile } = await supabase
-    .from("profiles")
-    .select("circle_id")
-    .eq("id", user.id)
-    .maybeSingle();
-
-  if (finalStatus === "completed" || finalStatus === "recovered") {
-    await supabase.from("pilot_events").insert({
-      user_id: user.id,
-      circle_id: profile?.circle_id ?? "circle_1",
-      event_name: "activity_logged",
-      metadata: {
-        commitment_id: commitment.id,
-        local_date: targetDate,
-        status: finalStatus,
-        is_edit: Boolean(existing),
-      },
-    });
-  }
-
-  // Immediately evaluate daily summary, XP, and instant idempotent streak advancement
+  // Reconcile state in 2 parallel waves and return the full Today state so the client skips refetching
   const state = await reconcileDailyState(
     supabase,
     user.id,
@@ -195,12 +185,43 @@ export async function POST(request: Request) {
     targetDate
   );
 
+  // Write non-critical pilot telemetry asynchronously after responding
+  if (finalStatus === "completed" || finalStatus === "recovered") {
+    const circleId = profile?.circle_id ?? "circle_1";
+    const isEdit = Boolean(existing);
+    after(async () => {
+      try {
+        const bgSupabase = await createServerSupabaseClient();
+        await bgSupabase.from("pilot_events").insert({
+          user_id: user.id,
+          circle_id: circleId,
+          event_name: "activity_logged",
+          metadata: {
+            commitment_id: commitment.id,
+            local_date: targetDate,
+            status: finalStatus,
+            is_edit: isEdit,
+          },
+        });
+      } catch {
+        // Ignore non-critical telemetry failure
+      }
+    });
+  }
+
   return NextResponse.json({
     ok: true,
     log: saved,
     justCompletedDay: state.justCompletedDay,
     milestoneHit: state.milestoneHit,
     todaySummary: state.todaySummary,
+    yesterdaySummary: state.yesterdaySummary,
     streak: state.streak,
+    last7Days: state.last7Days,
+    todayLogsByCommitment: state.todayLogsByCommitment,
+    yesterdayLogsByCommitment: state.yesterdayLogsByCommitment,
+    graceWindowOpenForYesterday: state.graceWindowOpenForYesterday,
+    canRescheduleStrengthThisWeek: state.canRescheduleStrengthThisWeek,
+    canUseMonthlyForgotOverride: state.canUseMonthlyForgotOverride,
   });
 }

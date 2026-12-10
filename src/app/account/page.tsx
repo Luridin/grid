@@ -16,6 +16,7 @@ import {
 import { AuthGate } from "@/components/AuthGate";
 import { useLiveStreaks } from "@/components/LiveStreakProvider";
 import { UserIdentity } from "@/components/UserIdentity";
+import { clearClientCache, getCached, setCached } from "@/lib/client-cache";
 import type { LiveStreakBadgeData } from "@/lib/live-streaks";
 import {
   applyTheme,
@@ -63,18 +64,29 @@ export default function AccountPage() {
   const [mutedOverride, setMutedOverride] = useState<boolean | null>(null);
   const soundMuted = mutedOverride ?? initialMuted;
 
-  const [loading, setLoading] = useState(true);
-  const [authenticated, setAuthenticated] = useState(false);
-  const [userId, setUserId] = useState<string | null>(null);
+  const cached = getCached<AccountPayload>("account");
+  const [loading, setLoading] = useState(!cached);
+  const [authenticated, setAuthenticated] = useState(
+    Boolean(cached?.authenticated)
+  );
+  const [userId, setUserId] = useState<string | null>(cached?.userId ?? null);
   const [initialStreak, setInitialStreak] = useState<
     LiveStreakBadgeData | undefined
-  >(undefined);
-  const [email, setEmail] = useState("");
-  const [displayName, setDisplayName] = useState("");
-  const [handle, setHandle] = useState("");
-  const [quietStart, setQuietStart] = useState("22:00");
-  const [quietEnd, setQuietEnd] = useState("07:00");
-  const [notificationsOn, setNotificationsOn] = useState(true);
+  >(cached?.liveStreak);
+  const [email, setEmail] = useState(cached?.email ?? "");
+  const [displayName, setDisplayName] = useState(
+    cached?.profile?.display_name ?? ""
+  );
+  const [handle, setHandle] = useState(cached?.profile?.handle ?? "");
+  const [quietStart, setQuietStart] = useState(
+    (cached?.profile?.quiet_hours_start ?? "22:00").slice(0, 5)
+  );
+  const [quietEnd, setQuietEnd] = useState(
+    (cached?.profile?.quiet_hours_end ?? "07:00").slice(0, 5)
+  );
+  const [notificationsOn, setNotificationsOn] = useState(
+    cached?.profile?.notifications_enabled ?? true
+  );
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
 
@@ -87,6 +99,7 @@ export default function AccountPage() {
         setLoading(false);
         return;
       }
+      setCached("account", data);
       setAuthenticated(true);
       setUserId(data.userId ?? null);
       setEmail(data.email ?? "");
@@ -150,6 +163,7 @@ export default function AccountPage() {
   }
 
   async function handleLogout() {
+    clearClientCache();
     await fetch("/api/auth/logout", { method: "POST" });
     setAuthenticated(false);
     router.refresh();
@@ -164,6 +178,7 @@ export default function AccountPage() {
     setDeleting(true);
     const res = await fetch("/api/account", { method: "DELETE" });
     if (res.ok) {
+      clearClientCache();
       setAuthenticated(false);
       router.push("/");
       router.refresh();

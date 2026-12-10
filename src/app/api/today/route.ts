@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { reconcileDailyState } from "@/lib/gamification";
-import { dayOfWeekForIsoDate, shiftIsoDate } from "@/lib/habit-metrics";
+import { shiftIsoDate } from "@/lib/habit-metrics";
 import { fetchLiveStreaksMap } from "@/lib/live-streaks";
 
 export async function GET(request: Request) {
@@ -44,54 +44,16 @@ export async function GET(request: Request) {
       .is("revoked_at", null),
   ]);
 
-  const summaryByDate = new Map(
-    state.recentSummaries.map((s) => [s.local_date, s])
-  );
-
-  // Build last 7 days strip from authoritative daily_summaries
-  const last7Days = [];
-  for (let offset = -6; offset <= 0; offset += 1) {
-    const iso = shiftIsoDate(localDate, offset);
-    const s = summaryByDate.get(iso);
-    const dow = dayOfWeekForIsoDate(iso);
-
-    let tileState:
-      | "COMPLETED"
-      | "RECOVERED"
-      | "PARTIAL"
-      | "REST_DAY"
-      | "MISSED"
-      | "PENDING";
-
-    if (!s) {
-      tileState = iso === localDate ? "PENDING" : "REST_DAY";
-    } else if (s.status === "COMPLETED") {
-      tileState = "COMPLETED";
-    } else if (s.status === "RECOVERED") {
-      tileState = "RECOVERED";
-    } else if (s.status === "REST_DAY") {
-      tileState = "REST_DAY";
-    } else if (s.status === "MISSED") {
-      tileState = s.completed_core_count > 0 ? "PARTIAL" : "MISSED";
-    } else {
-      tileState = s.completed_core_count > 0 ? "PARTIAL" : "PENDING";
-    }
-
-    last7Days.push({
-      date: iso,
-      dow,
-      requiredCoreCount: s?.required_core_count ?? 0,
-      completedCoreCount: s?.completed_core_count ?? 0,
-      xpEarned: s?.xp_earned ?? 0,
-      status: tileState,
-    });
-  }
-
   const optedInFriendIds = (nudgeRows ?? []).map((r) => r.friend_id);
-  const friendStreakMap = await fetchLiveStreaksMap(supabase, [
-    user.id,
-    ...optedInFriendIds,
-  ]);
+  const friendStreakMap =
+    optedInFriendIds.length > 0
+      ? await fetchLiveStreaksMap(supabase, optedInFriendIds)
+      : new Map();
+
+  friendStreakMap.set(user.id, {
+    currentStreak: state.streak.current_streak,
+    todayStatus: state.streak.today_status ?? "PENDING",
+  });
 
   const optedInFriends = (nudgeRows ?? [])
     .map((row) => {
@@ -125,7 +87,7 @@ export async function GET(request: Request) {
       canRescheduleStrengthThisWeek: state.canRescheduleStrengthThisWeek,
       canUseMonthlyForgotOverride: state.canUseMonthlyForgotOverride,
       recoveryPriceInr: state.recoveryPriceInr,
-      last7Days,
+      last7Days: state.last7Days,
       optedInFriends,
       liveStreaks: Object.fromEntries(friendStreakMap.entries()),
     },

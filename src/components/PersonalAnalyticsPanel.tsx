@@ -13,6 +13,7 @@ import {
   TrendingUp,
 } from "lucide-react";
 import { ActivityIcon } from "@/components/ActivityFormModal";
+import { getCached, setCached } from "@/lib/client-cache";
 
 type HeatmapCell = {
   date: string;
@@ -87,8 +88,9 @@ export function PersonalAnalyticsPanel({
   localDate: string;
   refreshKey: number;
 }) {
-  const [loading, setLoading] = useState(true);
-  const [data, setData] = useState<AnalyticsPayload | null>(null);
+  const cached = getCached<AnalyticsPayload>("analytics");
+  const [loading, setLoading] = useState(!cached);
+  const [data, setData] = useState<AnalyticsPayload | null>(cached ?? null);
 
   useEffect(() => {
     if (!localDate) return;
@@ -99,6 +101,7 @@ export function PersonalAnalyticsPanel({
       .then((res) => res.json() as Promise<AnalyticsPayload>)
       .then((json) => {
         if (active && json.authenticated) {
+          setCached("analytics", json);
           setData(json);
         }
       })

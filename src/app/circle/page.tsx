@@ -12,6 +12,7 @@ import {
 import { AuthGate } from "@/components/AuthGate";
 import { useLiveStreaks } from "@/components/LiveStreakProvider";
 import { UserIdentity } from "@/components/UserIdentity";
+import { getCached, setCached } from "@/lib/client-cache";
 import type { LiveStreakBadgeData } from "@/lib/live-streaks";
 
 type InviteRow = {
@@ -40,11 +41,16 @@ type CirclePayload = {
 
 export default function CirclePage() {
   const { hydrateStreaks } = useLiveStreaks();
-  const [loading, setLoading] = useState(true);
-  const [authenticated, setAuthenticated] = useState(false);
-  const [remainingInvites, setRemainingInvites] = useState(50);
-  const [invites, setInvites] = useState<InviteRow[]>([]);
-  const [friends, setFriends] = useState<FriendRow[]>([]);
+  const cached = getCached<CirclePayload>("circle");
+  const [loading, setLoading] = useState(!cached);
+  const [authenticated, setAuthenticated] = useState(
+    Boolean(cached?.authenticated)
+  );
+  const [remainingInvites, setRemainingInvites] = useState(
+    cached?.freeInvitesRemaining ?? 50
+  );
+  const [invites, setInvites] = useState<InviteRow[]>(cached?.invites ?? []);
+  const [friends, setFriends] = useState<FriendRow[]>(cached?.friends ?? []);
   const [creatingInvite, setCreatingInvite] = useState(false);
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -58,6 +64,7 @@ export default function CirclePage() {
         setLoading(false);
         return;
       }
+      setCached("circle", data);
       setAuthenticated(true);
       setRemainingInvites(data.freeInvitesRemaining ?? 0);
       setInvites(data.invites ?? []);

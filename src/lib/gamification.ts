@@ -89,6 +89,21 @@ export type ActivityLogRow = {
   notes: string | null;
 };
 
+export type Last7DayTile = {
+  date: string;
+  dow: number;
+  requiredCoreCount: number;
+  completedCoreCount: number;
+  xpEarned: number;
+  status:
+    | "COMPLETED"
+    | "RECOVERED"
+    | "PARTIAL"
+    | "REST_DAY"
+    | "MISSED"
+    | "PENDING";
+};
+
 export function normalizeCommitment(raw: Record<string, unknown>): CommitmentRow {
   const activityType = String(raw.activity_type ?? "custom");
   const trackingMethod = (raw.tracking_method ??
@@ -152,7 +167,6 @@ export function isLogMeetingTarget(
   if (requiredTarget <= 0) return true;
 
   if (commitment.tracking_method === "duration") {
-    // Allow binary-logged sessions if duration wasn't provided, or check target if provided
     if (log.duration_minutes === null) return true;
     return log.duration_minutes >= requiredTarget;
   }
@@ -161,42 +175,44 @@ export function isLogMeetingTarget(
   return log.amount >= requiredTarget;
 }
 
-/**
- * Materializes any T+1 pending changes whose effective_date <= localDate.
- */
-export async function materializePendingChanges(
-  supabase: SupabaseClient,
-  userId: string,
+export function buildLast7Days(
+  summaries: DailySummaryRow[],
   localDate: string
-) {
-  const { data: rows } = await supabase
-    .from("commitments")
-    .select("id, pending_changes")
-    .eq("user_id", userId)
-    .not("pending_changes", "is", null);
+): Last7DayTile[] {
+  const summaryByDate = new Map(summaries.map((s) => [s.local_date, s]));
+  const last7Days: Last7DayTile[] = [];
 
-  for (const row of rows ?? []) {
-    const pending = row.pending_changes as PendingChangePayload | null;
-    if (!pending?.effective_date || pending.effective_date > localDate) {
-      continue;
+  for (let offset = -6; offset <= 0; offset += 1) {
+    const iso = shiftIsoDate(localDate, offset);
+    const s = summaryByDate.get(iso);
+    const dow = dayOfWeekForIsoDate(iso);
+
+    let tileState: Last7DayTile["status"];
+    if (!s) {
+      tileState = iso === localDate ? "PENDING" : "REST_DAY";
+    } else if (s.status === "COMPLETED") {
+      tileState = "COMPLETED";
+    } else if (s.status === "RECOVERED") {
+      tileState = "RECOVERED";
+    } else if (s.status === "REST_DAY") {
+      tileState = "REST_DAY";
+    } else if (s.status === "MISSED") {
+      tileState = s.completed_core_count > 0 ? "PARTIAL" : "MISSED";
+    } else {
+      tileState = s.completed_core_count > 0 ? "PARTIAL" : "PENDING";
     }
 
-    const updates: Record<string, unknown> = {
-      pending_changes: null,
-      updated_at: new Date().toISOString(),
-    };
-    if (typeof pending.active === "boolean") updates.active = pending.active;
-    if (pending.tier) updates.tier = pending.tier;
-    if (pending.daily_target !== undefined)
-      updates.daily_target = pending.daily_target;
-    if (pending.scheduled_days) updates.scheduled_days = pending.scheduled_days;
-
-    await supabase
-      .from("commitments")
-      .update(updates)
-      .eq("id", row.id)
-      .eq("user_id", userId);
+    last7Days.push({
+      date: iso,
+      dow,
+      requiredCoreCount: s?.required_core_count ?? 0,
+      completedCoreCount: s?.completed_core_count ?? 0,
+      xpEarned: s?.xp_earned ?? 0,
+      status: tileState,
+    });
   }
+
+  return last7Days;
 }
 
 export type ReconcileResult = {
@@ -211,17 +227,15 @@ export type ReconcileResult = {
   justCompletedDay: boolean;
   milestoneHit: number | null;
   recentSummaries: DailySummaryRow[];
+  last7Days: Last7DayTile[];
   todayLogsByCommitment: Record<string, ActivityLogRow>;
   yesterdayLogsByCommitment: Record<string, ActivityLogRow>;
 };
 
 /**
- * Authoritative Daily Counter State Machine:
- * - Materializes T+1 pending changes
- * - Enforces 2-hour grace window (00:00 - 02:00 local time) for yesterday
- * - Snapshots & locks today's CORE checklist + targets (T+1 Lock)
- * - Calculates XP idempotently (+10 Core, +5 Bonus, +25 Perfect Day)
- * - Advances streak instantaneously and idempotently (never double-counts)
+ * High-performance authoritative Daily Counter State Machine:
+ * Wave 1: 1 parallel DB batch loads commitments, user_streaks, summaries, and logs.
+ * Wave 2: 1 parallel DB batch writes only dirty rows (skipped when nothing changed).
  */
 export async function reconcileDailyState(
   supabase: SupabaseClient,
@@ -230,19 +244,48 @@ export async function reconcileDailyState(
   localHour: number,
   targetEvalDate?: string
 ): Promise<ReconcileResult> {
-  await materializePendingChanges(supabase, userId, localDate);
-
   const yesterdayIso = shiftIsoDate(localDate, -1);
   const graceWindowOpenForYesterday = localHour >= 0 && localHour < 2;
+  const windowStart = shiftIsoDate(localDate, -60);
+  const nowMs = Date.now();
+  const nowIso = new Date(nowMs).toISOString();
 
-  // 1. Load commitments (and seed default Strength Training if brand-new user has zero)
-  let { data: rawCommitments } = await supabase
-    .from("commitments")
-    .select("*")
-    .eq("user_id", userId)
-    .order("created_at", { ascending: true });
+  // WAVE 1: Load all state in a single parallel batch
+  const [
+    { data: rawCommitmentsData },
+    { data: existingStreakRow },
+    { data: rawSummaries },
+    { data: rawLogs },
+  ] = await Promise.all([
+    supabase
+      .from("commitments")
+      .select("*")
+      .eq("user_id", userId)
+      .order("created_at", { ascending: true }),
+    supabase
+      .from("user_streaks")
+      .select("*")
+      .eq("user_id", userId)
+      .maybeSingle(),
+    supabase
+      .from("daily_summaries")
+      .select("*")
+      .eq("user_id", userId)
+      .gte("local_date", windowStart)
+      .order("local_date", { ascending: false }),
+    supabase
+      .from("activity_logs")
+      .select(
+        "id, commitment_id, local_date, status, originally_missed, duration_minutes, amount, notes"
+      )
+      .eq("user_id", userId)
+      .gte("local_date", windowStart),
+  ]);
 
-  if (!rawCommitments || rawCommitments.length === 0) {
+  let rawCommitments = rawCommitmentsData ?? [];
+
+  // Seed default Strength Training only for a brand-new user with zero rows
+  if (rawCommitments.length === 0) {
     const { data: created } = await supabase
       .from("commitments")
       .insert({
@@ -262,35 +305,50 @@ export async function reconcileDailyState(
     rawCommitments = created ? [created] : [];
   }
 
-  const allCommitments = rawCommitments.map((r) =>
-    normalizeCommitment(r as Record<string, unknown>)
-  );
+  const pendingWrites: PromiseLike<unknown>[] = [];
+
+  // Materialize any T+1 pending_changes whose effective_date <= localDate in memory + queue DB write
+  const allCommitments = rawCommitments.map((raw) => {
+    const c = normalizeCommitment(raw as Record<string, unknown>);
+    if (c.pending_changes?.effective_date && c.pending_changes.effective_date <= localDate) {
+      const pending = c.pending_changes;
+      const updates: Record<string, unknown> = {
+        pending_changes: null,
+        updated_at: nowIso,
+      };
+      if (typeof pending.active === "boolean") {
+        c.active = pending.active;
+        updates.active = pending.active;
+      }
+      if (pending.tier) {
+        c.tier = pending.tier;
+        updates.tier = pending.tier;
+      }
+      if (pending.daily_target !== undefined) {
+        c.daily_target = pending.daily_target;
+        updates.daily_target = pending.daily_target;
+      }
+      if (pending.scheduled_days) {
+        c.scheduled_days = pending.scheduled_days;
+        updates.scheduled_days = pending.scheduled_days;
+      }
+      c.pending_changes = null;
+      pendingWrites.push(
+        supabase
+          .from("commitments")
+          .update(updates)
+          .eq("id", c.id)
+          .eq("user_id", userId)
+      );
+    }
+    return c;
+  });
+
   const activeCommitments = allCommitments.filter((c) => c.active);
   const commitmentById = new Map(allCommitments.map((c) => [c.id, c]));
 
-  // 2. Load or initialize user_streaks
-  let { data: streakRow } = await supabase
-    .from("user_streaks")
-    .select("*")
-    .eq("user_id", userId)
-    .maybeSingle();
-
-  if (!streakRow) {
-    const { data: inserted } = await supabase
-      .from("user_streaks")
-      .insert({
-        user_id: userId,
-        current_streak: 0,
-        longest_streak: 0,
-        total_xp: 0,
-        streak_state: "ACTIVE",
-      })
-      .select("*")
-      .single();
-    streakRow = inserted;
-  }
-
-  const streak: UserStreakRow = (streakRow as UserStreakRow) ?? {
+  let streakDirty = !existingStreakRow;
+  const streak: UserStreakRow = (existingStreakRow as UserStreakRow | null) ?? {
     user_id: userId,
     current_streak: 0,
     longest_streak: 0,
@@ -303,24 +361,6 @@ export async function reconcileDailyState(
     last_reschedule_week: null,
     last_forgot_override_month: null,
   };
-
-  // 3. Load recent summaries & logs (last 60 days)
-  const windowStart = shiftIsoDate(localDate, -60);
-  const [{ data: rawSummaries }, { data: rawLogs }] = await Promise.all([
-    supabase
-      .from("daily_summaries")
-      .select("*")
-      .eq("user_id", userId)
-      .gte("local_date", windowStart)
-      .order("local_date", { ascending: false }),
-    supabase
-      .from("activity_logs")
-      .select(
-        "id, commitment_id, local_date, status, originally_missed, duration_minutes, amount, notes"
-      )
-      .eq("user_id", userId)
-      .gte("local_date", windowStart),
-  ]);
 
   const summaries = (rawSummaries ?? []) as DailySummaryRow[];
   const summaryByDate = new Map(summaries.map((s) => [s.local_date, s]));
@@ -337,11 +377,7 @@ export async function reconcileDailyState(
     logsByDate.set(log.local_date, dayMap);
   }
 
-  const nowMs = Date.now();
-  const nowIso = new Date(nowMs).toISOString();
-  let streakDirty = false;
-
-  // 4. Expire recovery window if 24h passed
+  // Expire recovery window if 24h passed
   if (
     streak.streak_state === "FROZEN_AT_RISK" &&
     streak.recovery_window_expires_at_utc &&
@@ -354,18 +390,15 @@ export async function reconcileDailyState(
     streakDirty = true;
   }
 
-  // 5. Finalize older PENDING days (and yesterday once localHour >= 2)
+  // Finalize stale PENDING days (respecting 2h grace window for yesterday)
+  const staleMissedIds: string[] = [];
   for (const s of summaries) {
     if (s.status !== "PENDING") continue;
     if (s.local_date >= localDate) continue;
     if (s.local_date === yesterdayIso && graceWindowOpenForYesterday) continue;
 
-    // Transition stale PENDING -> MISSED
-    await supabase
-      .from("daily_summaries")
-      .update({ status: "MISSED", updated_at: nowIso })
-      .eq("id", s.id);
     s.status = "MISSED";
+    staleMissedIds.push(s.id);
 
     if (s.local_date === yesterdayIso && streak.current_streak > 0) {
       streak.streak_state = "FROZEN_AT_RISK";
@@ -375,7 +408,6 @@ export async function reconcileDailyState(
       ).toISOString();
       streakDirty = true;
     } else if (s.local_date < yesterdayIso && streak.current_streak > 0) {
-      // Missed a day older than yesterday without recovery -> reset streak
       streak.current_streak = 0;
       streak.streak_state = "RESET";
       streak.at_risk_date = null;
@@ -384,13 +416,25 @@ export async function reconcileDailyState(
     }
   }
 
-  // Helper to evaluate (or initialize T+1 locked snapshot for) a given date
-  async function evaluateDate(
-    evalDate: string
-  ): Promise<{ summary: DailySummaryRow; justCompleted: boolean }> {
+  if (staleMissedIds.length > 0) {
+    pendingWrites.push(
+      supabase
+        .from("daily_summaries")
+        .update({ status: "MISSED", updated_at: nowIso })
+        .in("id", staleMissedIds)
+    );
+  }
+
+  let xpDelta = 0;
+
+  function evaluateDate(evalDate: string): {
+    summary: DailySummaryRow;
+    justCompleted: boolean;
+  } {
     const existing = summaryByDate.get(evalDate);
     const dow = dayOfWeekForIsoDate(evalDate);
-    const dayLogs = logsByDate.get(evalDate) ?? new Map<string, ActivityLogRow>();
+    const dayLogs =
+      logsByDate.get(evalDate) ?? new Map<string, ActivityLogRow>();
 
     let lockedCoreIds: string[];
     let lockedTargets: Record<string, number>;
@@ -399,7 +443,6 @@ export async function reconcileDailyState(
       lockedCoreIds = existing.locked_core_ids ?? [];
       lockedTargets = existing.locked_targets ?? {};
 
-      // If user added a brand-new CORE activity explicitly included for today (`effective_from_date === evalDate`), include it
       for (const c of activeCommitments) {
         if (
           c.tier === "CORE" &&
@@ -414,7 +457,6 @@ export async function reconcileDailyState(
         }
       }
     } else {
-      // Snapshot today's due CORE commitments at start of day (T+1 Lock)
       const dueCore = activeCommitments.filter((c) => {
         if (c.tier !== "CORE") return false;
         if (c.effective_from_date && c.effective_from_date > evalDate) {
@@ -441,7 +483,6 @@ export async function reconcileDailyState(
       }
     }
 
-    // Bonus / extra completed activities
     const lockedSet = new Set(lockedCoreIds);
     let completedBonusCount = 0;
     for (const [cid, log] of dayLogs.entries()) {
@@ -465,12 +506,9 @@ export async function reconcileDailyState(
     let justCompleted = false;
     let justReverted = false;
 
-    // Never overwrite RECOVERED (Honest History invariant!)
     if (nextStatus !== "RECOVERED") {
       if (requiredCoreCount === 0) {
-        if (existing?.status === "COMPLETED") {
-          justReverted = true;
-        }
+        if (existing?.status === "COMPLETED") justReverted = true;
         nextStatus = "REST_DAY";
       } else if (isPerfectDay) {
         if (existing?.status !== "COMPLETED") {
@@ -487,8 +525,8 @@ export async function reconcileDailyState(
       }
     }
 
-    // Instant, idempotent streak advancement (never increments twice for same date)
-    let streakSnapshot = existing?.streak_count_snapshot ?? streak.current_streak;
+    let streakSnapshot =
+      existing?.streak_count_snapshot ?? streak.current_streak;
     if (justCompleted && streak.last_completed_date !== evalDate) {
       streak.current_streak += 1;
       if (streak.current_streak > streak.longest_streak) {
@@ -504,8 +542,6 @@ export async function reconcileDailyState(
       streakDirty = true;
     }
 
-    // Spec §7 Undo / Edit Accuracy: if a member unchecks a habit after completing today,
-    // immediately revert the streak increment across all connected clients.
     if (justReverted && streak.last_completed_date === evalDate) {
       streak.current_streak = Math.max(0, streak.current_streak - 1);
       const prevCompleted = Array.from(summaryByDate.values())
@@ -520,29 +556,22 @@ export async function reconcileDailyState(
       streakDirty = true;
     }
 
-    const { data: upserted } = await supabase
-      .from("daily_summaries")
-      .upsert(
-        {
-          user_id: userId,
-          local_date: evalDate,
-          required_core_count: requiredCoreCount,
-          completed_core_count: completedCoreCount,
-          completed_bonus_count: completedBonusCount,
-          locked_core_ids: lockedCoreIds,
-          locked_targets: lockedTargets,
-          status: nextStatus,
-          xp_earned: xpEarned,
-          streak_count_snapshot: streakSnapshot,
-          completed_at_utc: completedAtUtc,
-          updated_at: nowIso,
-        },
-        { onConflict: "user_id,local_date" }
-      )
-      .select("*")
-      .single();
+    const prevXp = existing?.xp_earned ?? 0;
+    if (xpEarned !== prevXp) {
+      xpDelta += xpEarned - prevXp;
+    }
 
-    const finalSummary: DailySummaryRow = (upserted as DailySummaryRow) ?? {
+    const summaryChanged =
+      !existing ||
+      existing.required_core_count !== requiredCoreCount ||
+      existing.completed_core_count !== completedCoreCount ||
+      existing.completed_bonus_count !== completedBonusCount ||
+      existing.status !== nextStatus ||
+      existing.xp_earned !== xpEarned ||
+      existing.streak_count_snapshot !== streakSnapshot ||
+      existing.locked_core_ids.length !== lockedCoreIds.length;
+
+    const finalSummary: DailySummaryRow = {
       id: existing?.id ?? "",
       user_id: userId,
       local_date: evalDate,
@@ -558,6 +587,28 @@ export async function reconcileDailyState(
       recovered_at_utc: existing?.recovered_at_utc ?? null,
     };
 
+    if (summaryChanged) {
+      pendingWrites.push(
+        supabase.from("daily_summaries").upsert(
+          {
+            user_id: userId,
+            local_date: evalDate,
+            required_core_count: requiredCoreCount,
+            completed_core_count: completedCoreCount,
+            completed_bonus_count: completedBonusCount,
+            locked_core_ids: lockedCoreIds,
+            locked_targets: lockedTargets,
+            status: nextStatus,
+            xp_earned: xpEarned,
+            streak_count_snapshot: streakSnapshot,
+            completed_at_utc: completedAtUtc,
+            updated_at: nowIso,
+          },
+          { onConflict: "user_id,local_date" }
+        )
+      );
+    }
+
     summaryByDate.set(evalDate, finalSummary);
     return { summary: finalSummary, justCompleted };
   }
@@ -565,21 +616,19 @@ export async function reconcileDailyState(
   let justCompletedDay = false;
   let yesterdaySummary = summaryByDate.get(yesterdayIso) ?? null;
 
-  // If logging for yesterday during the 2-hour grace window, evaluate yesterday first
   if (
     targetEvalDate === yesterdayIso &&
     graceWindowOpenForYesterday &&
     (!yesterdaySummary || yesterdaySummary.status === "PENDING")
   ) {
-    const res = await evaluateDate(yesterdayIso);
+    const res = evaluateDate(yesterdayIso);
     yesterdaySummary = res.summary;
     if (res.justCompleted) justCompletedDay = true;
   }
 
-  const todayRes = await evaluateDate(localDate);
+  const todayRes = evaluateDate(localDate);
   if (todayRes.justCompleted) justCompletedDay = true;
 
-  // Keep user_streaks.today_status in sync as the Single Source of Truth for live badges
   const computedTodayStatus: UserStreakRow["today_status"] =
     streak.streak_state === "FROZEN_AT_RISK"
       ? "RECOVERY_WINDOW"
@@ -594,24 +643,14 @@ export async function reconcileDailyState(
     streakDirty = true;
   }
 
-  // Recompute total XP idempotently from daily_summaries
-  const { data: xpRows } = await supabase
-    .from("daily_summaries")
-    .select("xp_earned")
-    .eq("user_id", userId);
-  const recomputedTotalXp = (xpRows ?? []).reduce(
-    (sum, r) => sum + (Number(r.xp_earned) || 0),
-    0
-  );
-  if (recomputedTotalXp !== streak.total_xp) {
-    streak.total_xp = recomputedTotalXp;
+  if (xpDelta !== 0) {
+    streak.total_xp = Math.max(0, (streak.total_xp ?? 0) + xpDelta);
     streakDirty = true;
   }
 
   if (streakDirty) {
-    await supabase
-      .from("user_streaks")
-      .upsert(
+    pendingWrites.push(
+      supabase.from("user_streaks").upsert(
         {
           user_id: userId,
           current_streak: streak.current_streak,
@@ -627,7 +666,13 @@ export async function reconcileDailyState(
           updated_at: nowIso,
         },
         { onConflict: "user_id" }
-      );
+      )
+    );
+  }
+
+  // WAVE 2: Flush all dirty writes in one single parallel batch
+  if (pendingWrites.length > 0) {
+    await Promise.all(pendingWrites);
   }
 
   const milestoneHit =
@@ -652,6 +697,7 @@ export async function reconcileDailyState(
   const recentSummaries = Array.from(summaryByDate.values()).sort((a, b) =>
     b.local_date.localeCompare(a.local_date)
   );
+  const last7Days = buildLast7Days(recentSummaries, localDate);
 
   return {
     commitments: activeCommitments,
@@ -659,8 +705,7 @@ export async function reconcileDailyState(
     yesterdaySummary,
     streak,
     graceWindowOpenForYesterday:
-      graceWindowOpenForYesterday &&
-      yesterdaySummary?.status === "PENDING",
+      graceWindowOpenForYesterday && yesterdaySummary?.status === "PENDING",
     canRescheduleStrengthThisWeek: streak.last_reschedule_week !== currentWeek,
     canUseMonthlyForgotOverride:
       streak.last_forgot_override_month !== currentMonth,
@@ -668,6 +713,7 @@ export async function reconcileDailyState(
     justCompletedDay,
     milestoneHit,
     recentSummaries,
+    last7Days,
     todayLogsByCommitment,
     yesterdayLogsByCommitment,
   };

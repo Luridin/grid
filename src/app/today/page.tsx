@@ -39,6 +39,7 @@ import {
   StreakPill,
 } from "@/components/UserIdentity";
 import { playDailyCompleteChime, playHabitPop } from "@/lib/sound";
+import { getCached, setCached } from "@/lib/client-cache";
 import type { TrackingMethod } from "@/lib/activities";
 import type { DailySummaryRow, UserStreakRow } from "@/lib/gamification";
 import type { LiveStreakBadgeData } from "@/lib/live-streaks";
@@ -169,26 +170,47 @@ export default function TodayPage() {
 
   const [tab, setTab] = useState<"daily" | "analytics">("daily");
   const [loggingYesterday, setLoggingYesterday] = useState(false);
-  const [loading, setLoading] = useState(true);
-  const [authenticated, setAuthenticated] = useState(false);
-  const [userId, setUserId] = useState<string | null>(null);
+  const cachedToday = getCached<TodayPayload>("today");
+  const [loading, setLoading] = useState(!cachedToday);
+  const [authenticated, setAuthenticated] = useState(
+    Boolean(cachedToday?.authenticated)
+  );
+  const [userId, setUserId] = useState<string | null>(
+    cachedToday?.userId ?? null
+  );
 
-  const [yesterdayDate, setYesterdayDate] = useState("");
-  const [commitments, setCommitments] = useState<EditableCommitment[]>([]);
-  const [todayLogs, setTodayLogs] = useState<Record<string, ActivityLog>>({});
+  const [yesterdayDate, setYesterdayDate] = useState(
+    cachedToday?.yesterdayDate ?? ""
+  );
+  const [commitments, setCommitments] = useState<EditableCommitment[]>(
+    cachedToday?.commitments ?? []
+  );
+  const [todayLogs, setTodayLogs] = useState<Record<string, ActivityLog>>(
+    cachedToday?.todayLogsByCommitment ?? {}
+  );
   const [yesterdayLogs, setYesterdayLogs] = useState<
     Record<string, ActivityLog>
-  >({});
+  >(cachedToday?.yesterdayLogsByCommitment ?? {});
   const [todaySummary, setTodaySummary] = useState<DailySummaryRow | null>(
-    null
+    cachedToday?.todaySummary ?? null
   );
   const [yesterdaySummary, setYesterdaySummary] =
-    useState<DailySummaryRow | null>(null);
-  const [streak, setStreak] = useState<UserStreakRow | null>(null);
-  const [graceOpen, setGraceOpen] = useState(false);
-  const [canRescheduleStrength, setCanRescheduleStrength] = useState(true);
-  const [canForgotOverride, setCanForgotOverride] = useState(true);
-  const [last7Days, setLast7Days] = useState<Last7DayTile[]>([]);
+    useState<DailySummaryRow | null>(cachedToday?.yesterdaySummary ?? null);
+  const [streak, setStreak] = useState<UserStreakRow | null>(
+    cachedToday?.streak ?? null
+  );
+  const [graceOpen, setGraceOpen] = useState(
+    Boolean(cachedToday?.graceWindowOpenForYesterday)
+  );
+  const [canRescheduleStrength, setCanRescheduleStrength] = useState(
+    cachedToday?.canRescheduleStrengthThisWeek ?? true
+  );
+  const [canForgotOverride, setCanForgotOverride] = useState(
+    cachedToday?.canUseMonthlyForgotOverride ?? true
+  );
+  const [last7Days, setLast7Days] = useState<Last7DayTile[]>(
+    cachedToday?.last7Days ?? []
+  );
   const [optedInFriends, setOptedInFriends] = useState<
     {
       id: string;
@@ -196,7 +218,7 @@ export default function TodayPage() {
       handle: string;
       liveStreak?: LiveStreakBadgeData;
     }[]
-  >([]);
+  >(cachedToday?.optedInFriends ?? []);
 
   const [durationDrafts, setDurationDrafts] = useState<Record<string, string>>(
     {}
@@ -239,6 +261,7 @@ export default function TodayPage() {
         setLoading(false);
         return;
       }
+      setCached("today", data);
       setAuthenticated(true);
       setUserId(data.userId ?? null);
       setYesterdayDate(data.yesterdayDate ?? "");
@@ -313,44 +336,142 @@ export default function TodayPage() {
     overrides?: { durationMinutes?: number | null; amount?: number | null }
   ) {
     if (!localDate || !activeDate) return;
-    setSavingId(commitment.id);
     setFeedback(null);
 
-    // Optimistic UI update for the member's own live streak badge (Spec §5.3)
+    // Snapshot for rollback if server rejects
+    const prevTodayLogs = todayLogs;
+    const prevYesterdayLogs = yesterdayLogs;
+    const prevTodaySummary = todaySummary;
     const prevStreak = streak;
-    if (userId && prevStreak && activeSummary && activeDate === localDate) {
-      const wasDone =
-        activeLogs[commitment.id]?.status === "completed" ||
-        activeLogs[commitment.id]?.status === "recovered";
-      const isCore = (activeSummary.locked_core_ids ?? []).includes(
+    const prevLast7Days = last7Days;
+
+    const isYesterdayTarget = loggingYesterday && graceOpen;
+    const existingLog = activeLogs[commitment.id];
+    const wasDone =
+      existingLog?.status === "completed" ||
+      existingLog?.status === "recovered";
+
+    const lockedTarget =
+      activeSummary?.locked_targets?.[commitment.id] ??
+      commitment.daily_target ??
+      0;
+    const nextAmount =
+      overrides?.amount !== undefined ? overrides.amount : (existingLog?.amount ?? null);
+    const optimisticStatus =
+      status === "in_progress" &&
+      nextAmount !== null &&
+      lockedTarget > 0 &&
+      nextAmount >= lockedTarget
+        ? "completed"
+        : status;
+    const willBeDone = optimisticStatus === "completed";
+
+    // 1. INSTANT 0ms Optimistic UI update (card, progress bar, Grid Fill tile, streak, XP, sound)
+    const optimisticLog: ActivityLog = {
+      id: existingLog?.id ?? `temp-${commitment.id}`,
+      commitment_id: commitment.id,
+      local_date: activeDate,
+      status: optimisticStatus,
+      originally_missed: existingLog?.originally_missed ?? false,
+      duration_minutes:
+        overrides?.durationMinutes !== undefined
+          ? overrides.durationMinutes
+          : (existingLog?.duration_minutes ?? null),
+      amount: nextAmount,
+      notes: existingLog?.notes ?? null,
+    };
+
+    if (isYesterdayTarget) {
+      setYesterdayLogs((prev) => ({ ...prev, [commitment.id]: optimisticLog }));
+    } else {
+      setTodayLogs((prev) => ({ ...prev, [commitment.id]: optimisticLog }));
+    }
+    setEditingLogIds((prev) => ({ ...prev, [commitment.id]: false }));
+
+    let optimisticPerfectTriggered = false;
+    if (!isYesterdayTarget && prevTodaySummary && prevStreak) {
+      const isCore = (prevTodaySummary.locked_core_ids ?? []).includes(
         commitment.id
       );
-      if (
-        isCore &&
-        status === "completed" &&
-        !wasDone &&
-        activeSummary.completed_core_count + 1 >=
-          activeSummary.required_core_count &&
-        activeSummary.status !== "COMPLETED"
-      ) {
+      const deltaCore = isCore ? (willBeDone ? 1 : 0) - (wasDone ? 1 : 0) : 0;
+      const deltaBonus = !isCore ? (willBeDone ? 1 : 0) - (wasDone ? 1 : 0) : 0;
+      const nextCompletedCore = Math.max(
+        0,
+        prevTodaySummary.completed_core_count + deltaCore
+      );
+      const nextCompletedBonus = Math.max(
+        0,
+        prevTodaySummary.completed_bonus_count + deltaBonus
+      );
+      const nowPerfect =
+        prevTodaySummary.required_core_count > 0 &&
+        nextCompletedCore >= prevTodaySummary.required_core_count;
+      const wasPerfect = prevTodaySummary.status === "COMPLETED";
+
+      const nextXp =
+        nextCompletedCore * 10 +
+        nextCompletedBonus * 5 +
+        (nowPerfect ? 25 : 0);
+      const nextStatus =
+        prevTodaySummary.required_core_count === 0
+          ? "REST_DAY"
+          : nowPerfect
+            ? "COMPLETED"
+            : "PENDING";
+
+      setTodaySummary({
+        ...prevTodaySummary,
+        completed_core_count: nextCompletedCore,
+        completed_bonus_count: nextCompletedBonus,
+        xp_earned: nextXp,
+        status: nextStatus,
+      });
+
+      const xpDiff = nextXp - prevTodaySummary.xp_earned;
+      let nextStreakVal = prevStreak.current_streak;
+      let nextTodayStatus = prevStreak.today_status;
+
+      if (nowPerfect && !wasPerfect && prevStreak.last_completed_date !== localDate) {
+        nextStreakVal += 1;
+        nextTodayStatus = "COMPLETED";
+        optimisticPerfectTriggered = true;
+      } else if (!nowPerfect && wasPerfect && prevStreak.last_completed_date === localDate) {
+        nextStreakVal = Math.max(0, nextStreakVal - 1);
+        nextTodayStatus = "PENDING";
+      }
+
+      setStreak({
+        ...prevStreak,
+        current_streak: nextStreakVal,
+        longest_streak: Math.max(prevStreak.longest_streak, nextStreakVal),
+        total_xp: Math.max(0, prevStreak.total_xp + xpDiff),
+        today_status: nextTodayStatus,
+      });
+
+      if (userId) {
         setLiveStreak(userId, {
-          currentStreak: prevStreak.current_streak + 1,
-          todayStatus: "COMPLETED",
+          currentStreak: nextStreakVal,
+          todayStatus: nextTodayStatus,
         });
-      } else if (
-        isCore &&
-        status === "in_progress" &&
-        wasDone &&
-        activeSummary.status === "COMPLETED" &&
-        prevStreak.last_completed_date === localDate
-      ) {
-        setLiveStreak(userId, {
-          currentStreak: Math.max(0, prevStreak.current_streak - 1),
-          todayStatus: "PENDING",
-        });
+      }
+
+      if (optimisticPerfectTriggered) {
+        playDailyCompleteChime();
+        fireGridConfetti();
+        setXpToast((prev) => ({
+          id: (prev?.id ?? 0) + 1,
+          label: "+25 XP Perfect Day!",
+        }));
+      } else if (willBeDone && !wasDone) {
+        playHabitPop();
+        setXpToast((prev) => ({
+          id: (prev?.id ?? 0) + 1,
+          label: `+${commitment.tier === "CORE" ? 10 : 5} XP`,
+        }));
       }
     }
 
+    // 2. Sync with server (returns full authoritative Today state — NO second GET /api/today!)
     try {
       const res = await fetch("/api/activity-logs", {
         method: "POST",
@@ -369,45 +490,98 @@ export default function TodayPage() {
         error?: string;
         justCompletedDay?: boolean;
         milestoneHit?: number | null;
+        todaySummary?: DailySummaryRow;
+        yesterdaySummary?: DailySummaryRow | null;
         streak?: UserStreakRow;
+        last7Days?: Last7DayTile[];
+        todayLogsByCommitment?: Record<string, ActivityLog>;
+        yesterdayLogsByCommitment?: Record<string, ActivityLog>;
+        graceWindowOpenForYesterday?: boolean;
+        canRescheduleStrengthThisWeek?: boolean;
+        canUseMonthlyForgotOverride?: boolean;
       };
+
       if (!res.ok) {
         setFeedback(data.error || "Could not save activity log.");
+        setTodayLogs(prevTodayLogs);
+        setYesterdayLogs(prevYesterdayLogs);
+        setTodaySummary(prevTodaySummary);
+        setStreak(prevStreak);
+        setLast7Days(prevLast7Days);
         if (userId && prevStreak) {
           setLiveStreak(userId, {
             currentStreak: prevStreak.current_streak,
             todayStatus: prevStreak.today_status ?? "PENDING",
           });
         }
-      } else {
-        setEditingLogIds((prev) => ({ ...prev, [commitment.id]: false }));
-        setAnalyticsRefreshKey((k) => k + 1);
-        if (userId && data.streak) {
+        return;
+      }
+
+      // Reconcile seamlessly with authoritative server state
+      if (data.todayLogsByCommitment) setTodayLogs(data.todayLogsByCommitment);
+      if (data.yesterdayLogsByCommitment)
+        setYesterdayLogs(data.yesterdayLogsByCommitment);
+      if (data.todaySummary) setTodaySummary(data.todaySummary);
+      if (data.yesterdaySummary !== undefined)
+        setYesterdaySummary(data.yesterdaySummary);
+      if (data.streak) {
+        setStreak(data.streak);
+        if (userId) {
           setLiveStreak(userId, {
             currentStreak: data.streak.current_streak,
             todayStatus: data.streak.today_status ?? "PENDING",
           });
         }
-        if (data.justCompletedDay) {
+      }
+      if (data.last7Days) setLast7Days(data.last7Days);
+      if (typeof data.graceWindowOpenForYesterday === "boolean")
+        setGraceOpen(data.graceWindowOpenForYesterday);
+      if (typeof data.canRescheduleStrengthThisWeek === "boolean")
+        setCanRescheduleStrength(data.canRescheduleStrengthThisWeek);
+      if (typeof data.canUseMonthlyForgotOverride === "boolean")
+        setCanForgotOverride(data.canUseMonthlyForgotOverride);
+
+      // Update client cache so switching tabs reflects the new log immediately
+      const prevCache = getCached<TodayPayload>("today");
+      if (prevCache && data.todaySummary && data.streak) {
+        setCached("today", {
+          ...prevCache,
+          todaySummary: data.todaySummary,
+          yesterdaySummary: data.yesterdaySummary ?? prevCache.yesterdaySummary,
+          streak: data.streak,
+          last7Days: data.last7Days ?? prevCache.last7Days,
+          todayLogsByCommitment:
+            data.todayLogsByCommitment ?? prevCache.todayLogsByCommitment,
+          yesterdayLogsByCommitment:
+            data.yesterdayLogsByCommitment ??
+            prevCache.yesterdayLogsByCommitment,
+        });
+      }
+
+      setAnalyticsRefreshKey((k) => k + 1);
+
+      if (data.justCompletedDay) {
+        if (!optimisticPerfectTriggered) {
           playDailyCompleteChime();
           fireGridConfetti();
-          setXpToast({ id: Date.now(), label: "+25 XP Perfect Day!" });
-          setCelebration({
-            streakCount: data.streak?.current_streak ?? 1,
-            milestone: data.milestoneHit ?? null,
-            shared: false,
-          });
-        } else if (status === "completed") {
-          playHabitPop();
-          setXpToast({
-            id: Date.now(),
-            label: `+${commitment.tier === "CORE" ? 10 : 5} XP`,
-          });
+          setXpToast((prev) => ({
+            id: (prev?.id ?? 0) + 1,
+            label: "+25 XP Perfect Day!",
+          }));
         }
-        await loadToday(localDate, localHour);
+        setCelebration({
+          streakCount: data.streak?.current_streak ?? 1,
+          milestone: data.milestoneHit ?? null,
+          shared: false,
+        });
       }
-    } finally {
-      setSavingId(null);
+    } catch {
+      setFeedback("Network error while saving log.");
+      setTodayLogs(prevTodayLogs);
+      setYesterdayLogs(prevYesterdayLogs);
+      setTodaySummary(prevTodaySummary);
+      setStreak(prevStreak);
+      setLast7Days(prevLast7Days);
     }
   }
 

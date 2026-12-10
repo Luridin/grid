@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { ArrowLeft, Loader2, Lock } from "lucide-react";
+import { clearClientCache } from "@/lib/client-cache";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -31,6 +32,7 @@ export default function LoginPage() {
         return;
       }
 
+      clearClientCache();
       router.push("/");
       router.refresh();
     } catch {

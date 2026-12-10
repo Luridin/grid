@@ -5,6 +5,7 @@ import { CheckCircle2, Loader2, Lock, MessageCircle, Trash2 } from "lucide-react
 import { AuthGate } from "@/components/AuthGate";
 import { useLiveStreaks } from "@/components/LiveStreakProvider";
 import { UserIdentity } from "@/components/UserIdentity";
+import { getCached, setCached } from "@/lib/client-cache";
 import type { LiveStreakBadgeData } from "@/lib/live-streaks";
 
 type TimelineResponse = {
@@ -48,12 +49,17 @@ function formatPostDate(iso: string) {
 
 export default function TimelinePage() {
   const { hydrateStreaks } = useLiveStreaks();
-  const [loading, setLoading] = useState(true);
-  const [authenticated, setAuthenticated] = useState(false);
-  const [userId, setUserId] = useState<string | null>(null);
-  const [displayName, setDisplayName] = useState("");
-  const [handle, setHandle] = useState("");
-  const [posts, setPosts] = useState<TimelinePost[]>([]);
+  const cached = getCached<TimelinePayload>("timeline");
+  const [loading, setLoading] = useState(!cached);
+  const [authenticated, setAuthenticated] = useState(
+    Boolean(cached?.authenticated)
+  );
+  const [userId, setUserId] = useState<string | null>(cached?.userId ?? null);
+  const [displayName, setDisplayName] = useState(
+    cached?.profile?.display_name ?? ""
+  );
+  const [handle, setHandle] = useState(cached?.profile?.handle ?? "");
+  const [posts, setPosts] = useState<TimelinePost[]>(cached?.posts ?? []);
   const [deletingPostId, setDeletingPostId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -66,6 +72,7 @@ export default function TimelinePage() {
         setLoading(false);
         return;
       }
+      setCached("timeline", data);
       setAuthenticated(true);
       setUserId(data.userId ?? null);
       setDisplayName(data.profile?.display_name ?? "");
