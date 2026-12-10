@@ -15,7 +15,11 @@ import { AuthGate } from "@/components/AuthGate";
 import { useLiveStreaks } from "@/components/LiveStreakProvider";
 import { GRID_SPRING, UserIdentity } from "@/components/UserIdentity";
 import { MemberAvatar } from "@/components/MemberAvatar";
-import { getCached, setCached } from "@/lib/client-cache";
+import {
+  getCached,
+  readPersistedCache,
+  setCached,
+} from "@/lib/client-cache";
 import type { LiveStreakBadgeData } from "@/lib/live-streaks";
 
 type InviteRow = {
@@ -86,7 +90,22 @@ export default function CirclePage() {
 
   const loadCircle = useCallback(async () => {
     try {
-      const res = await fetch("/api/circle", { cache: "no-store" });
+      const req = fetch("/api/circle", { cache: "no-store" });
+      await Promise.resolve();
+      const persisted = readPersistedCache<CirclePayload>("circle");
+      if (persisted?.authenticated) {
+        setAuthenticated(true);
+        setRemainingInvites(persisted.freeInvitesRemaining ?? 0);
+        setInvites(persisted.invites ?? []);
+        setFriends(persisted.friends ?? []);
+        setPendingIntros(persisted.pendingIntroductions ?? []);
+        if (persisted.liveStreaks) {
+          hydrateStreaks(persisted.liveStreaks);
+        }
+        setLoading(false);
+      }
+
+      const res = await req;
       const data = (await res.json()) as CirclePayload;
       if (!data.authenticated) {
         setAuthenticated(false);

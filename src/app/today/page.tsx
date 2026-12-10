@@ -33,7 +33,11 @@ import {
 } from "@/components/UserIdentity";
 import { MemberAvatar } from "@/components/MemberAvatar";
 import { playDailyCompleteChime, playHabitPop } from "@/lib/sound";
-import { getCached, setCached } from "@/lib/client-cache";
+import {
+  getCached,
+  readPersistedCache,
+  setCached,
+} from "@/lib/client-cache";
 import type { TrackingMethod } from "@/lib/activities";
 import type { DailySummaryRow, UserStreakRow } from "@/lib/gamification";
 import type { LiveStreakBadgeData } from "@/lib/live-streaks";
@@ -244,7 +248,35 @@ export default function TodayPage() {
     async (dateStr: string, hourVal: number) => {
       try {
         const qs = `?date=${encodeURIComponent(dateStr)}&hour=${hourVal}`;
-        const res = await fetch(`/api/today${qs}`, { cache: "no-store" });
+        const req = fetch(`/api/today${qs}`, { cache: "no-store" });
+        await Promise.resolve();
+        const persisted = readPersistedCache<TodayPayload>("today");
+        if (persisted?.authenticated && persisted.localDate === dateStr) {
+          setAuthenticated(true);
+          setUserId(persisted.userId ?? null);
+          setYesterdayDate(persisted.yesterdayDate ?? "");
+          setCommitments(persisted.commitments ?? []);
+          setTodayLogs(persisted.todayLogsByCommitment ?? {});
+          setYesterdayLogs(persisted.yesterdayLogsByCommitment ?? {});
+          setTodaySummary(persisted.todaySummary ?? null);
+          setYesterdaySummary(persisted.yesterdaySummary ?? null);
+          setStreak(persisted.streak ?? null);
+          setGraceOpen(Boolean(persisted.graceWindowOpenForYesterday));
+          setCanRescheduleStrength(
+            Boolean(persisted.canRescheduleStrengthThisWeek)
+          );
+          setCanForgotOverride(
+            Boolean(persisted.canUseMonthlyForgotOverride)
+          );
+          setLast7Days(persisted.last7Days ?? []);
+          setOptedInFriends(persisted.optedInFriends ?? []);
+          if (persisted.liveStreaks) {
+            hydrateStreaks(persisted.liveStreaks);
+          }
+          setLoading(false);
+        }
+
+        const res = await req;
         const data = (await res.json()) as TodayPayload;
         if (!data.authenticated) {
           setAuthenticated(false);

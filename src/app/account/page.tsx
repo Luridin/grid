@@ -33,8 +33,10 @@ import {
   clearClientCache,
   deleteCached,
   getCached,
+  readPersistedCache,
   setCached,
 } from "@/lib/client-cache";
+import { resetPrewarmFlag } from "@/lib/prefetch";
 import type { LiveStreakBadgeData } from "@/lib/live-streaks";
 import {
   applyTheme,
@@ -157,7 +159,33 @@ export default function AccountPage() {
 
   const loadAccount = useCallback(async () => {
     try {
-      const res = await fetch("/api/account", { cache: "no-store" });
+      const req = fetch("/api/account", { cache: "no-store" });
+      await Promise.resolve();
+      const persisted = readPersistedCache<AccountPayload>("account");
+      if (persisted?.authenticated) {
+        setAuthenticated(true);
+        setUserId(persisted.userId ?? null);
+        setEmail(persisted.email ?? "");
+        setAvatarUrl(persisted.avatarUrl ?? null);
+        if (persisted.userId && persisted.liveStreak) {
+          setInitialStreak(persisted.liveStreak);
+          setLiveStreak(persisted.userId, persisted.liveStreak);
+        }
+        if (persisted.profile) {
+          setDisplayName(persisted.profile.display_name);
+          setHandle(persisted.profile.handle);
+          setNotificationsOn(persisted.profile.notifications_enabled);
+          setQuietStart(
+            (persisted.profile.quiet_hours_start ?? "22:00").slice(0, 5)
+          );
+          setQuietEnd(
+            (persisted.profile.quiet_hours_end ?? "07:00").slice(0, 5)
+          );
+        }
+        setLoading(false);
+      }
+
+      const res = await req;
       const data = (await res.json()) as AccountPayload;
       if (!data.authenticated) {
         setAuthenticated(false);
@@ -358,6 +386,7 @@ export default function AccountPage() {
   async function handleLogout() {
     clearClientCache();
     clearLocalAvatarOverrides();
+    resetPrewarmFlag();
     await fetch("/api/auth/logout", { method: "POST" });
     setAuthenticated(false);
     router.refresh();
@@ -374,6 +403,7 @@ export default function AccountPage() {
     if (res.ok) {
       clearClientCache();
       clearLocalAvatarOverrides();
+      resetPrewarmFlag();
       setAuthenticated(false);
       router.push("/");
       router.refresh();

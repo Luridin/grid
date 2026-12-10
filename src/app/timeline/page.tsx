@@ -6,7 +6,11 @@ import { AuthGate } from "@/components/AuthGate";
 import { useLiveStreaks } from "@/components/LiveStreakProvider";
 import { UserIdentity } from "@/components/UserIdentity";
 import { MemberAvatar } from "@/components/MemberAvatar";
-import { getCached, setCached } from "@/lib/client-cache";
+import {
+  getCached,
+  readPersistedCache,
+  setCached,
+} from "@/lib/client-cache";
 import type { LiveStreakBadgeData } from "@/lib/live-streaks";
 
 type TimelineResponse = {
@@ -69,7 +73,22 @@ export default function TimelinePage() {
 
   const loadTimeline = useCallback(async () => {
     try {
-      const res = await fetch("/api/timeline", { cache: "no-store" });
+      const req = fetch("/api/timeline", { cache: "no-store" });
+      await Promise.resolve();
+      const persisted = readPersistedCache<TimelinePayload>("timeline");
+      if (persisted?.authenticated) {
+        setAuthenticated(true);
+        setUserId(persisted.userId ?? null);
+        setAvatarUrl(persisted.avatarUrl ?? null);
+        setDisplayName(persisted.profile?.display_name ?? "");
+        if (persisted.liveStreaks) {
+          hydrateStreaks(persisted.liveStreaks);
+        }
+        setPosts(persisted.posts ?? []);
+        setLoading(false);
+      }
+
+      const res = await req;
       const data = (await res.json()) as TimelinePayload;
       if (!data.authenticated) {
         setAuthenticated(false);

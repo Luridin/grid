@@ -1,11 +1,16 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { Suspense, useEffect } from "react";
 import { motion } from "framer-motion";
 import { applyTheme, getStoredTheme } from "@/lib/theme";
-import { LiveStreakProvider } from "@/components/LiveStreakProvider";
+import { hydrateClientCache } from "@/lib/client-cache";
+import { prewarmAllTabCaches } from "@/lib/prefetch";
+import {
+  LiveStreakProvider,
+  useLiveStreaks,
+} from "@/components/LiveStreakProvider";
 import {
   AccountNavIcon,
   CircleNavIcon,
@@ -32,9 +37,32 @@ const DOCK_SPRING = {
 
 function MobileShellContent({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
+  const router = useRouter();
+  const { hydrateStreaks } = useLiveStreaks();
   const hideNav = HIDE_NAV_PREFIXES.some((prefix) =>
     pathname.startsWith(prefix)
   );
+
+  useEffect(() => {
+    if (hideNav) return;
+
+    // 1. Hydrate any persisted localStorage snapshots into RAM immediately after mount
+    hydrateClientCache();
+
+    // 2. Prefetch all 5 route bundles so tab JS is already downloaded
+    for (const item of NAV_ITEMS) {
+      if (item.href !== pathname) {
+        router.prefetch(item.href);
+      }
+    }
+
+    // 3. After the opening tab's request gets first priority, silently pre-warm the other 4 tab APIs
+    const timer = window.setTimeout(() => {
+      void prewarmAllTabCaches(pathname, hydrateStreaks);
+    }, 350);
+
+    return () => window.clearTimeout(timer);
+  }, [hideNav, pathname, router, hydrateStreaks]);
 
   return (
     <>

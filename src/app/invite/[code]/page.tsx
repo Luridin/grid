@@ -12,6 +12,7 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { clearClientCache } from "@/lib/client-cache";
+import { resetPrewarmFlag } from "@/lib/prefetch";
 import {
   isAutomatedBrowser,
   isTurnstileEnabled,
@@ -159,6 +160,7 @@ function InviteJoinContent({
       }
 
       clearClientCache();
+      resetPrewarmFlag();
       if (data.requiresLogin) {
         router.push("/login");
       } else {

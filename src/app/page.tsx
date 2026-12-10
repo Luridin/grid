@@ -16,7 +16,11 @@ import { useLiveStreaks } from "@/components/LiveStreakProvider";
 import { UserIdentity } from "@/components/UserIdentity";
 import { MemberAvatar } from "@/components/MemberAvatar";
 import { ActivityBellButton } from "@/components/ActivityDrawer";
-import { getCached, setCached } from "@/lib/client-cache";
+import {
+  getCached,
+  readPersistedCache,
+  setCached,
+} from "@/lib/client-cache";
 import { playHabitPop } from "@/lib/sound";
 import type { LiveStreakBadgeData } from "@/lib/live-streaks";
 
@@ -128,7 +132,21 @@ export default function FeedPage() {
 
   const loadFeed = useCallback(async () => {
     try {
-      const res = await fetch("/api/feed", { cache: "no-store" });
+      const req = fetch("/api/feed", { cache: "no-store" });
+      await Promise.resolve();
+      const persisted = readPersistedCache<FeedPayload>("feed");
+      if (persisted?.authenticated) {
+        setAuthenticated(true);
+        setMyProfile(persisted.profile ?? null);
+        setFriendCount(persisted.friendCount ?? 0);
+        if (persisted.liveStreaks) {
+          hydrateStreaks(persisted.liveStreaks);
+        }
+        setPosts(persisted.posts ?? []);
+        setLoading(false);
+      }
+
+      const res = await req;
       const data = (await res.json()) as FeedPayload;
       if (!data.authenticated) {
         setAuthenticated(false);

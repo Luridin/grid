@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { ArrowLeft, Loader2, Lock } from "lucide-react";
 import { clearClientCache } from "@/lib/client-cache";
+import { resetPrewarmFlag } from "@/lib/prefetch";
 import {
   isAutomatedBrowser,
   isTurnstileEnabled,
@@ -54,6 +55,7 @@ export default function LoginPage() {
       }
 
       clearClientCache();
+      resetPrewarmFlag();
       router.push("/");
       router.refresh();
     } catch {
