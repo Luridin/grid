@@ -3,11 +3,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import {
-  Bell,
   CheckCircle2,
   Loader2,
-  Lock,
-  MessageCircle,
   Plus,
   RotateCcw,
   Send,
@@ -17,7 +14,9 @@ import {
 import { AuthGate } from "@/components/AuthGate";
 import { useLiveStreaks } from "@/components/LiveStreakProvider";
 import { UserIdentity } from "@/components/UserIdentity";
+import { MemberAvatar } from "@/components/MemberAvatar";
 import { getCached, setCached } from "@/lib/client-cache";
+import { playHabitPop } from "@/lib/sound";
 import type { LiveStreakBadgeData } from "@/lib/live-streaks";
 
 type FeedResponse = {
@@ -57,21 +56,26 @@ type FeedPayload = {
   posts?: FeedPost[];
 };
 
+const QUICK_REACTIONS = ["🔥", "💪", "👏", "⚡"] as const;
 const SWIPE_DISTANCE_PX = 42;
 const SWIPE_FLICK_MIN_PX = 20;
-const SWIPE_FLICK_VELOCITY = 0.28; // px per ms
+const SWIPE_FLICK_VELOCITY = 0.28;
 const INPUT_SELECTOR = "input, textarea, select";
 const CLICKABLE_SELECTOR = "input, textarea, select, button, a, label";
 
 function formatRelativeTime(iso: string) {
   const diffMs = Date.now() - new Date(iso).getTime();
   const mins = Math.max(0, Math.floor(diffMs / 60000));
-  if (mins < 1) return "Just now";
-  if (mins < 60) return `${mins}m ago`;
+  if (mins < 1) return "now";
+  if (mins < 60) return `${mins}m`;
   const hours = Math.floor(mins / 60);
-  if (hours < 24) return `${hours}h ago`;
+  if (hours < 24) return `${hours}h`;
   const days = Math.floor(hours / 24);
-  return `${days}d ago`;
+  return `${days}d`;
+}
+
+function isMilestoneOrHighlight(caption: string): boolean {
+  return /perfect day|streak|milestone|completed/i.test(caption);
 }
 
 export default function FeedPage() {
@@ -85,20 +89,16 @@ export default function FeedPage() {
     id?: string;
     display_name: string;
   } | null>(cachedFeed?.profile ?? null);
-  const [circleId, setCircleId] = useState(
-    cachedFeed?.profile?.circle_id ?? "circle_1"
-  );
   const [friendCount, setFriendCount] = useState(cachedFeed?.friendCount ?? 0);
   const [posts, setPosts] = useState<FeedPost[]>(cachedFeed?.posts ?? []);
   const [currentIndex, setCurrentIndex] = useState(0);
 
-  // Refs for zero-jank 60fps swipe animations across the entire screen
   const screenRef = useRef<HTMLDivElement | null>(null);
   const cardRef = useRef<HTMLDivElement | null>(null);
   const backCardRef = useRef<HTMLDivElement | null>(null);
   const animatingRef = useRef(false);
+  const optimisticCounterRef = useRef(0);
 
-  // Latest navigation bounds stored in a ref so native touch listeners stay fresh
   const navRef = useRef({
     canGoPrev: false,
     canGoNext: false,
@@ -126,7 +126,6 @@ export default function FeedPage() {
       setCached("feed", data);
       setAuthenticated(true);
       setMyProfile(data.profile ?? null);
-      setCircleId(data.profile?.circle_id ?? "circle_1");
       setFriendCount(data.friendCount ?? 0);
       if (data.liveStreaks) {
         hydrateStreaks(data.liveStreaks);
@@ -172,7 +171,7 @@ export default function FeedPage() {
         ? "transform 240ms cubic-bezier(0.22, 1, 0.36, 1), opacity 240ms ease-out"
         : "none";
       back.style.transform = `scale(${0.95 + progress * 0.05}) translate3d(0, ${8 - progress * 8}px, 0)`;
-      back.style.opacity = `${0.55 + progress * 0.4}`;
+      back.style.opacity = `${0.5 + progress * 0.45}`;
     }
   }, []);
 
@@ -190,7 +189,6 @@ export default function FeedPage() {
     animatingRef.current = true;
     const card = cardRef.current;
     const back = backCardRef.current;
-    // Right swipe -> next (flies right); Left swipe -> previous (flies left)
     const exitX = direction === "next" ? 460 : -460;
     const exitRot = direction === "next" ? 10 : -10;
 
@@ -214,7 +212,6 @@ export default function FeedPage() {
           : Math.max(prev - 1, 0)
       );
 
-      // Gently settle incoming card into place on next frame
       requestAnimationFrame(() => {
         const nextCard = cardRef.current;
         const nextBack = backCardRef.current;
@@ -232,7 +229,7 @@ export default function FeedPage() {
         if (nextBack) {
           nextBack.style.transition = "none";
           nextBack.style.transform = "scale(0.95) translate3d(0, 8px, 0)";
-          nextBack.style.opacity = "0.55";
+          nextBack.style.opacity = "0.5";
         }
         window.setTimeout(() => {
           animatingRef.current = false;
@@ -241,7 +238,6 @@ export default function FeedPage() {
     }, 185);
   }, []);
 
-  // Full-screen native touch + mouse swipe gesture handling (zero React re-renders during drag)
   useEffect(() => {
     const el = screenRef.current;
     if (!el || loading || !authenticated) return;
@@ -324,10 +320,8 @@ export default function FeedPage() {
       const { canGoNext: allowNext, canGoPrev: allowPrev } = navRef.current;
 
       if (shouldCommit && dx > 0 && allowNext) {
-        // Right swipe -> Next post
         commitTransition("next");
       } else if (shouldCommit && dx < 0 && allowPrev) {
-        // Left swipe -> Previous post
         commitTransition("prev");
       } else {
         applyCardTransform(0, true);
@@ -380,7 +374,6 @@ export default function FeedPage() {
     };
   }, [authenticated, loading, applyCardTransform, commitTransition]);
 
-  // Keyboard support for desktop testing (Right = next, Left = previous)
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
       if (composerOpen) return;
@@ -437,9 +430,7 @@ export default function FeedPage() {
   }
 
   async function handleDeletePost(postId: string) {
-    const confirmed = window.confirm(
-      "Delete this post? It will be removed from the feed and its private media link will stop working."
-    );
+    const confirmed = window.confirm("Delete this post?");
     if (!confirmed) return;
 
     setFeedError(null);
@@ -454,7 +445,7 @@ export default function FeedPage() {
         });
       } else {
         const data = (await res.json().catch(() => ({}))) as { error?: string };
-        setFeedError(data.error || "Could not delete post. Please try again.");
+        setFeedError(data.error || "Could not delete post.");
       }
     } catch {
       setFeedError("Network error while deleting post.");
@@ -463,11 +454,12 @@ export default function FeedPage() {
     }
   }
 
-  async function handleReply(postId: string) {
-    const text = (replyDrafts[postId] ?? "").trim();
+  async function sendResponse(postId: string, bodyText: string) {
+    const text = bodyText.trim();
     if (!text) return;
 
-    const optimisticId = `optimistic-${Date.now()}`;
+    optimisticCounterRef.current += 1;
+    const optimisticId = `optimistic-${optimisticCounterRef.current}`;
     const optimisticReply: FeedResponse = {
       id: optimisticId,
       authorId: myProfile?.id ?? "",
@@ -476,8 +468,6 @@ export default function FeedPage() {
       createdAt: new Date().toISOString(),
     };
 
-    // Instant 0ms optimistic comment append
-    setReplyDrafts((prev) => ({ ...prev, [postId]: "" }));
     setPosts((prev) =>
       prev.map((p) =>
         p.id === postId
@@ -492,7 +482,6 @@ export default function FeedPage() {
       body: JSON.stringify({ body: text }),
     });
     if (!res.ok) {
-      // Rollback on failure
       setPosts((prev) =>
         prev.map((p) =>
           p.id === postId
@@ -503,17 +492,28 @@ export default function FeedPage() {
             : p
         )
       );
-      setReplyDrafts((prev) => ({ ...prev, [postId]: text }));
     } else {
       void loadFeed();
     }
   }
 
+  async function handleReply(postId: string) {
+    const text = (replyDrafts[postId] ?? "").trim();
+    if (!text) return;
+    setReplyDrafts((prev) => ({ ...prev, [postId]: "" }));
+    await sendResponse(postId, text);
+  }
+
+  async function handleQuickReaction(postId: string, emoji: string) {
+    playHabitPop();
+    await sendResponse(postId, emoji);
+  }
+
   if (loading) {
     return (
       <div className="flex-1 flex items-center justify-center py-20 text-xs text-muted gap-2">
-        <Loader2 className="w-4 h-4 animate-spin text-accent" />
-        Loading your circle...
+        <Loader2 className="w-4 h-4 animate-spin text-grid-blue" />
+        Loading...
       </div>
     );
   }
@@ -523,53 +523,49 @@ export default function FeedPage() {
   }
 
   const audienceLabel =
-    friendCount === 1 ? "Friends (1)" : `Friends (${friendCount})`;
+    friendCount === 1 ? "1 friend" : `${friendCount} friends`;
   const isCaughtUpCard = posts.length > 0 && currentIndex >= posts.length;
   const activePost = !isCaughtUpCard ? posts[currentIndex] : null;
   const hasCardBehind = posts.length > 0 && currentIndex < posts.length;
   const remainingUpdates = Math.max(0, posts.length - currentIndex);
+  const isHighlightCard = activePost
+    ? isMilestoneOrHighlight(activePost.caption)
+    : false;
 
   return (
     <div
       ref={screenRef}
       className="flex flex-col min-h-[calc(100dvh-5.5rem)] overflow-x-hidden overscroll-x-none select-none"
     >
-      <header className="sticky top-0 z-30 bg-background/90 backdrop-blur-md border-b border-border px-5 pt-safe pb-3 flex items-center justify-between gap-3">
-        <div>
-          <h1 className="text-lg font-semibold tracking-tight">Grid</h1>
-          <p className="text-xs text-muted">
-            Newest first · {circleId.replace("_", " ")}
-          </p>
-        </div>
-
-        <div className="flex items-center gap-2">
-          {/* Update Notification Counter */}
+      {/* Crisp Wordmark Header */}
+      <header className="sticky top-0 z-30 bg-background/85 backdrop-blur-xl border-b border-border/70 px-5 pt-safe pb-3 flex items-center justify-between gap-3">
+        <div className="flex items-center gap-2.5">
+          <h1 className="text-xl font-bold tracking-[-0.04em]">GRID</h1>
           <button
             type="button"
             onClick={() => void loadFeed()}
-            title="Tap to refresh updates"
-            className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1.5 text-xs font-medium transition ${
+            title="Refresh feed"
+            className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-mono font-semibold transition ${
               remainingUpdates > 0
-                ? "bg-accent-soft border-accent/30 text-accent"
-                : "bg-surface-muted border-border text-muted"
+                ? "bg-grid-blue-soft text-grid-blue"
+                : "bg-surface-muted text-muted"
             }`}
           >
-            <Bell className="w-3.5 h-3.5" />
-            <span className="font-mono">{remainingUpdates}</span>
-            <span className="text-[11px]">
-              {remainingUpdates === 1 ? "update" : "updates"}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setComposerOpen(true)}
-            className="duo-btn-dark inline-flex items-center gap-1.5 text-xs px-3.5 py-2"
-          >
-            <Plus className="w-3.5 h-3.5" strokeWidth={2.5} />
-            Post
+            {remainingUpdates > 0 && (
+              <span className="w-1.5 h-1.5 rounded-full bg-grid-blue" />
+            )}
+            {remainingUpdates}
           </button>
         </div>
+
+        <button
+          type="button"
+          onClick={() => setComposerOpen(true)}
+          className="duo-btn-dark inline-flex items-center gap-1 text-xs px-3.5 py-1.5"
+        >
+          <Plus className="w-3.5 h-3.5" strokeWidth={2.75} />
+          Post
+        </button>
       </header>
 
       <div className="flex-1 flex flex-col px-4 pt-4 pb-4 gap-3">
@@ -580,199 +576,234 @@ export default function FeedPage() {
         )}
 
         {posts.length === 0 ? (
-          <div className="my-auto bg-surface border border-border rounded-3xl p-7 text-center space-y-2.5 shadow-sm">
-            <p className="text-base font-semibold">
-              Your private feed is quiet
+          <div className="my-auto rounded-3xl bg-obsidian text-white bg-dot-grid-dark p-8 text-center space-y-3 border border-white/10">
+            <p className="text-lg font-bold tracking-tight">Quiet circle</p>
+            <p className="text-xs text-white/60 leading-relaxed max-w-[240px] mx-auto">
+              Drop a quick update or invite friends from your Circle tab.
             </p>
-            <p className="text-xs text-muted leading-relaxed">
-              Post your first update or workout check-in, or invite close
-              friends from the Circle tab.
-            </p>
+            <button
+              type="button"
+              onClick={() => setComposerOpen(true)}
+              className="duo-btn-blue px-5 py-2.5 text-xs mt-1"
+            >
+              Write first post
+            </button>
           </div>
         ) : (
-          <>
-            {/* Swipeable Card Stage (swiping works anywhere on the screen) */}
-            <div className="relative flex-1 flex flex-col justify-center">
-              {hasCardBehind && (
-                <div
-                  ref={backCardRef}
-                  aria-hidden="true"
-                  style={{
-                    transform: "scale(0.95) translate3d(0, 8px, 0)",
-                    opacity: 0.55,
-                  }}
-                  className="absolute inset-x-3 top-3 bottom-1 rounded-3xl bg-surface/80 border border-border pointer-events-none will-change-transform"
-                />
-              )}
-
+          <div className="relative flex-1 flex flex-col justify-center">
+            {hasCardBehind && (
               <div
-                ref={cardRef}
-                className="relative z-10 w-full cursor-grab active:cursor-grabbing will-change-transform"
-              >
-                {isCaughtUpCard ? (
-                  <div className="bg-surface border border-border rounded-3xl min-h-[430px] p-7 flex flex-col items-center justify-center text-center space-y-4 shadow-[0_8px_30px_rgba(20,20,19,0.06)]">
-                    <div className="w-12 h-12 rounded-2xl bg-accent-soft text-accent flex items-center justify-center">
-                      <CheckCircle2 className="w-6 h-6" />
-                    </div>
-                    <div className="space-y-1.5 max-w-[260px]">
-                      <h2 className="text-base font-semibold text-foreground">
-                        You&apos;re all caught up
-                      </h2>
-                      <p className="text-xs text-muted leading-relaxed">
-                        You&apos;ve seen all {posts.length}{" "}
-                        {posts.length === 1 ? "post" : "posts"} from your
-                        circle. No algorithmic suggestions or infinite scroll.
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setCurrentIndex(0)}
-                      className="inline-flex items-center gap-1.5 rounded-full border border-border bg-background px-4 py-2 text-xs font-medium text-foreground hover:bg-surface-muted transition"
-                    >
-                      <RotateCcw className="w-3.5 h-3.5" />
-                      Back to newest
-                    </button>
+                ref={backCardRef}
+                aria-hidden="true"
+                style={{
+                  transform: "scale(0.95) translate3d(0, 8px, 0)",
+                  opacity: 0.5,
+                }}
+                className="absolute inset-x-3 top-3 bottom-1 rounded-3xl bg-surface border border-border pointer-events-none will-change-transform"
+              />
+            )}
+
+            <div
+              ref={cardRef}
+              className="relative z-10 w-full cursor-grab active:cursor-grabbing will-change-transform"
+            >
+              {isCaughtUpCard ? (
+                <div className="rounded-3xl bg-obsidian text-white bg-dot-grid-dark border border-white/10 min-h-[460px] p-8 flex flex-col items-center justify-center text-center space-y-5 shadow-[0_18px_40px_rgba(11,13,17,0.22)]">
+                  <div className="w-14 h-14 rounded-2xl bg-grid-blue text-white flex items-center justify-center shadow-[0_0_24px_rgba(37,99,235,0.45)]">
+                    <CheckCircle2 className="w-7 h-7" />
                   </div>
-                ) : (
-                  activePost && (
-                    <article
-                      key={activePost.id}
-                      className="bg-surface border-2 border-border border-b-4 rounded-3xl overflow-hidden flex flex-col min-h-[430px] max-h-[calc(100dvh-175px)] shadow-[0_8px_24px_rgba(20,20,19,0.07)]"
+                  <div className="space-y-1.5">
+                    <h2 className="text-xl font-bold tracking-tight">
+                      All caught up
+                    </h2>
+                    <p className="text-xs text-white/55 font-mono">
+                      {posts.length} {posts.length === 1 ? "update" : "updates"}{" "}
+                      viewed
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setCurrentIndex(0)}
+                    className="inline-flex items-center gap-1.5 rounded-full bg-white/10 hover:bg-white/15 border border-white/15 px-4 py-2 text-xs font-semibold text-white transition"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    Back to top
+                  </button>
+                </div>
+              ) : (
+                activePost && (
+                  <article
+                    key={activePost.id}
+                    className="bg-surface border border-border rounded-3xl overflow-hidden flex flex-col min-h-[460px] max-h-[calc(100dvh-170px)] shadow-[0_14px_34px_rgba(11,13,17,0.1)]"
+                  >
+                    {/* Expressive Moment Hero Canvas */}
+                    <div
+                      className={`p-5 flex flex-col justify-between min-h-[240px] ${
+                        isHighlightCard
+                          ? "bg-obsidian text-white bg-dot-grid-dark"
+                          : "bg-surface bg-dot-grid-light border-b border-border"
+                      }`}
                     >
-                      {/* Card Header */}
-                      <div className="px-4 pt-4 pb-3 flex items-center justify-between border-b border-border/60 shrink-0">
-                        <div className="flex items-center gap-2.5">
-                          <div className="w-9 h-9 rounded-full bg-surface-muted border border-border flex items-center justify-center text-xs font-semibold">
-                            {activePost.authorName[0]?.toUpperCase() || "?"}
-                          </div>
+                      {/* Author Header */}
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <MemberAvatar
+                            seed={activePost.authorId}
+                            name={activePost.authorName}
+                            size="sm"
+                          />
                           <div className="min-w-0">
-                            <UserIdentity
-                              userId={activePost.authorId}
-                              name={activePost.authorName}
-                              initialStreak={activePost.authorStreak}
-                              size="sm"
-                            />
-                            <p className="text-[11px] text-muted">
-                              @{activePost.authorHandle} ·{" "}
+                            <div className="flex items-center gap-1.5">
+                              <UserIdentity
+                                userId={activePost.authorId}
+                                name={activePost.authorName}
+                                initialStreak={activePost.authorStreak}
+                                size="sm"
+                                className={
+                                  isHighlightCard
+                                    ? "[&_span:first-child]:text-white"
+                                    : ""
+                                }
+                              />
+                            </div>
+                            <p
+                              className={`text-[11px] font-mono ${
+                                isHighlightCard
+                                  ? "text-white/55"
+                                  : "text-muted"
+                              }`}
+                            >
                               {formatRelativeTime(activePost.createdAt)}
                             </p>
                           </div>
                         </div>
-                        <div className="flex items-center gap-1.5">
-                          <span className="inline-flex items-center gap-1 text-[11px] text-muted bg-surface-muted px-2 py-0.5 rounded-full">
-                            <Lock className="w-3 h-3" />
-                            Friends
-                          </span>
-                          {activePost.isMine && (
-                            <button
-                              type="button"
-                              disabled={deletingPostId === activePost.id}
-                              onClick={() => void handleDeletePost(activePost.id)}
-                              aria-label="Delete post"
-                              title="Delete post and revoke media access"
-                              className="p-1.5 text-muted hover:text-red-600 disabled:opacity-40 rounded-lg transition"
-                            >
-                              {deletingPostId === activePost.id ? (
-                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                              ) : (
-                                <Trash2 className="w-3.5 h-3.5" />
-                              )}
-                            </button>
-                          )}
-                        </div>
-                      </div>
 
-                      {/* Scrollable Post Content + Comments inside the Card */}
-                      <div className="flex-1 overflow-y-auto px-4 py-3.5 space-y-3">
-                        {activePost.kind === "checkin" && (
-                          <div>
-                            <span className="inline-flex items-center gap-1.5 text-xs font-medium text-accent bg-accent-soft px-2.5 py-1 rounded-full">
-                              <CheckCircle2 className="w-3.5 h-3.5" />
-                              Habit check-in
-                            </span>
-                          </div>
-                        )}
-
-                        {activePost.caption && (
-                          <p className="text-sm leading-relaxed text-foreground whitespace-pre-wrap">
-                            {activePost.caption}
-                          </p>
-                        )}
-
-                        {/* Comments on this Post */}
-                        <div className="pt-2 border-t border-border/70 space-y-2">
-                          <p className="text-[11px] font-medium text-muted uppercase tracking-wider">
-                            Comments ({activePost.responses.length})
-                          </p>
-                          {activePost.responses.length === 0 ? (
-                            <p className="text-xs text-muted">
-                              No comments yet. Leave a note below.
-                            </p>
-                          ) : (
-                            activePost.responses.map((reply) => (
-                              <div
-                                key={reply.id}
-                                className="text-xs leading-relaxed bg-surface-muted/60 rounded-xl px-3 py-2"
-                              >
-                                <UserIdentity
-                                  userId={reply.authorId}
-                                  name={reply.authorName}
-                                  initialStreak={reply.authorStreak}
-                                  size="xs"
-                                  inline
-                                  className="mr-1.5"
-                                />
-                                <span className="text-foreground/90">
-                                  {reply.body}
-                                </span>
-                                <span className="text-muted ml-1.5">
-                                  {formatRelativeTime(reply.createdAt)}
-                                </span>
-                              </div>
-                            ))
-                          )}
-                        </div>
-                      </div>
-
-                      {/* Pinned Comment Composer inside the Card */}
-                      <div className="border-t border-border bg-surface-muted/40 px-4 py-3 shrink-0">
-                        <div className="flex items-center gap-2">
-                          <MessageCircle className="w-4 h-4 text-muted shrink-0" />
-                          <input
-                            type="text"
-                            value={replyDrafts[activePost.id] ?? ""}
-                            onChange={(e) =>
-                              setReplyDrafts((prev) => ({
-                                ...prev,
-                                [activePost.id]: e.target.value,
-                              }))
-                            }
-                            onKeyDown={(e) => {
-                              if (e.key === "Enter")
-                                void handleReply(activePost.id);
-                            }}
-                            placeholder="Send a quick note to support..."
-                            className="flex-1 bg-transparent text-xs placeholder:text-muted focus:outline-none select-text"
-                          />
+                        {activePost.isMine && (
                           <button
                             type="button"
-                            onClick={() => void handleReply(activePost.id)}
-                            aria-label="Send response"
-                            className="text-accent p-1.5 rounded-lg hover:bg-accent-soft transition"
+                            disabled={deletingPostId === activePost.id}
+                            onClick={() => void handleDeletePost(activePost.id)}
+                            aria-label="Delete post"
+                            className={`p-1.5 rounded-lg transition disabled:opacity-40 ${
+                              isHighlightCard
+                                ? "text-white/50 hover:text-red-400"
+                                : "text-muted hover:text-red-600"
+                            }`}
                           >
-                            <Send className="w-3.5 h-3.5" />
+                            {deletingPostId === activePost.id ? (
+                              <Loader2 className="w-4 h-4 animate-spin" />
+                            ) : (
+                              <Trash2 className="w-4 h-4" />
+                            )}
                           </button>
-                        </div>
+                        )}
                       </div>
-                    </article>
-                  )
-                )}
-              </div>
+
+                      {/* Bold Editorial Post Copy */}
+                      <div className="py-6">
+                        <p
+                          className={`whitespace-pre-wrap tracking-[-0.02em] ${
+                            activePost.caption.length <= 120
+                              ? "text-[22px] font-semibold leading-[1.32]"
+                              : "text-[16px] font-medium leading-relaxed"
+                          } ${isHighlightCard ? "text-white" : "text-foreground"}`}
+                        >
+                          {activePost.caption}
+                        </p>
+                      </div>
+
+                      {/* 1-Tap Quick Reactions */}
+                      <div className="flex items-center gap-1.5">
+                        {QUICK_REACTIONS.map((emoji) => (
+                          <button
+                            key={emoji}
+                            type="button"
+                            onClick={() =>
+                              void handleQuickReaction(activePost.id, emoji)
+                            }
+                            className={`px-3 py-1 rounded-full text-sm transition active:scale-90 ${
+                              isHighlightCard
+                                ? "bg-white/10 hover:bg-white/20 border border-white/10"
+                                : "bg-surface-muted hover:bg-grid-blue-soft border border-border"
+                            }`}
+                          >
+                            {emoji}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Compact Comments Section */}
+                    <div className="flex-1 overflow-y-auto px-4 py-3 space-y-2 bg-surface">
+                      {activePost.responses.length === 0 ? (
+                        <p className="text-xs text-muted py-1">
+                          Tap a reaction above or write a note below.
+                        </p>
+                      ) : (
+                        activePost.responses.map((reply) => (
+                          <div
+                            key={reply.id}
+                            className="text-xs leading-relaxed flex items-baseline justify-between gap-2 py-1"
+                          >
+                            <div className="min-w-0">
+                              <UserIdentity
+                                userId={reply.authorId}
+                                name={reply.authorName}
+                                initialStreak={reply.authorStreak}
+                                size="xs"
+                                inline
+                                className="mr-1.5"
+                              />
+                              <span className="text-foreground/90">
+                                {reply.body}
+                              </span>
+                            </div>
+                            <span className="font-mono text-[10px] text-muted shrink-0">
+                              {formatRelativeTime(reply.createdAt)}
+                            </span>
+                          </div>
+                        ))
+                      )}
+                    </div>
+
+                    {/* Sleek Reply Input */}
+                    <div className="border-t border-border bg-surface-muted/40 px-4 py-2.5 shrink-0">
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="text"
+                          value={replyDrafts[activePost.id] ?? ""}
+                          onChange={(e) =>
+                            setReplyDrafts((prev) => ({
+                              ...prev,
+                              [activePost.id]: e.target.value,
+                            }))
+                          }
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter")
+                              void handleReply(activePost.id);
+                          }}
+                          placeholder="Reply..."
+                          className="flex-1 bg-transparent text-sm placeholder:text-muted focus:outline-none select-text"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => void handleReply(activePost.id)}
+                          aria-label="Send reply"
+                          className="w-8 h-8 rounded-full bg-grid-blue text-white flex items-center justify-center active:scale-90 transition"
+                        >
+                          <Send className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  </article>
+                )
+              )}
             </div>
-          </>
+          </div>
         )}
       </div>
 
+      {/* Spring Post Composer Sheet */}
       <AnimatePresence>
         {composerOpen && (
           <motion.div
@@ -783,7 +814,7 @@ export default function FeedPage() {
             onClick={(e) => {
               if (e.target === e.currentTarget) setComposerOpen(false);
             }}
-            className="fixed inset-0 z-50 bg-black/45 backdrop-blur-[2px] flex items-end justify-center"
+            className="fixed inset-0 z-50 bg-black/50 backdrop-blur-[2px] flex items-end justify-center"
           >
             <motion.form
               initial={{ y: "100%" }}
@@ -791,52 +822,48 @@ export default function FeedPage() {
               exit={{ y: "100%" }}
               transition={{ type: "spring", stiffness: 400, damping: 25 }}
               onSubmit={handlePublish}
-              className="w-full max-w-[430px] bg-surface rounded-t-3xl border-t-2 border-border p-5 pb-safe space-y-4 select-text"
+              className="w-full max-w-[430px] bg-surface rounded-t-3xl border-t border-border p-5 pb-safe space-y-4 select-text"
             >
-            <div className="flex items-center justify-between">
-              <h2 className="text-base font-semibold">Post to your circle</h2>
-              <button
-                type="button"
-                onClick={() => setComposerOpen(false)}
-                className="p-1.5 rounded-full hover:bg-surface-muted"
-                aria-label="Close composer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
+              <div className="flex items-center justify-between">
+                <h2 className="text-base font-bold tracking-tight">New post</h2>
+                <button
+                  type="button"
+                  onClick={() => setComposerOpen(false)}
+                  className="p-1.5 rounded-full hover:bg-surface-muted"
+                  aria-label="Close"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
 
-            <textarea
-              rows={4}
-              value={caption}
-              onChange={(e) => setCaption(e.target.value)}
-              placeholder="How did today's session or day go?"
-              className="w-full rounded-xl border border-border bg-background p-3 text-sm focus:outline-none focus:border-foreground resize-none"
-            />
+              <textarea
+                rows={4}
+                autoFocus
+                value={caption}
+                onChange={(e) => setCaption(e.target.value)}
+                placeholder="What did you get done today?"
+                className="w-full rounded-2xl border border-border bg-background p-4 text-base focus:outline-none focus:border-grid-blue resize-none"
+              />
 
-            <div className="flex items-center justify-between bg-surface-muted rounded-xl px-3 py-2 text-xs">
-              <span className="text-muted inline-flex items-center gap-1.5">
-                <Lock className="w-3.5 h-3.5" />
-                Visible to
-              </span>
-              <span className="font-medium text-foreground">
-                {audienceLabel}
-              </span>
-            </div>
+              {publishError && (
+                <p className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-xl p-2.5">
+                  {publishError}
+                </p>
+              )}
 
-            {publishError && (
-              <p className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-xl p-2.5">
-                {publishError}
-              </p>
-            )}
-
-            <button
-              type="submit"
-              disabled={publishing}
-              className="duo-btn-blue w-full py-3 text-sm inline-flex items-center justify-center gap-2 disabled:opacity-50"
-            >
-              {publishing && <Loader2 className="w-4 h-4 animate-spin" />}
-              Post
-            </button>
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-xs text-muted font-mono">
+                  Visible to {audienceLabel}
+                </span>
+                <button
+                  type="submit"
+                  disabled={publishing}
+                  className="duo-btn-blue px-6 py-2.5 text-sm inline-flex items-center justify-center gap-2 disabled:opacity-50"
+                >
+                  {publishing && <Loader2 className="w-4 h-4 animate-spin" />}
+                  Post
+                </button>
+              </div>
             </motion.form>
           </motion.div>
         )}

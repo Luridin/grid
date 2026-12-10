@@ -1,17 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import {
-  Check,
-  Copy,
-  Loader2,
-  ShieldBan,
-  Ticket,
-  UserPlus,
-} from "lucide-react";
+import { Check, Copy, Loader2, ShieldBan, UserPlus, X } from "lucide-react";
 import { AuthGate } from "@/components/AuthGate";
 import { useLiveStreaks } from "@/components/LiveStreakProvider";
 import { UserIdentity } from "@/components/UserIdentity";
+import { MemberAvatar } from "@/components/MemberAvatar";
 import { getCached, setCached } from "@/lib/client-cache";
 import type { LiveStreakBadgeData } from "@/lib/live-streaks";
 
@@ -124,7 +118,7 @@ export default function CirclePage() {
 
   async function blockFriend(friend: FriendRow) {
     const confirmed = window.confirm(
-      `Block ${friend.displayName}? They will immediately lose access to your restricted posts, private photos, and check-in nudges.`
+      `Block ${friend.displayName}? They will lose access to your posts and live streak.`
     );
     if (!confirmed) return;
 
@@ -151,8 +145,8 @@ export default function CirclePage() {
   if (loading) {
     return (
       <div className="flex-1 flex items-center justify-center py-20 text-xs text-muted gap-2">
-        <Loader2 className="w-4 h-4 animate-spin text-accent" />
-        Loading your circle...
+        <Loader2 className="w-4 h-4 animate-spin text-grid-blue" />
+        Loading...
       </div>
     );
   }
@@ -166,88 +160,92 @@ export default function CirclePage() {
 
   return (
     <div className="flex flex-col">
-      <header className="sticky top-0 z-30 bg-background/90 backdrop-blur-md border-b border-border px-5 pt-safe pb-3">
-        <h1 className="text-lg font-semibold tracking-tight">Circle</h1>
-        <p className="text-xs text-muted">
-          Invite-only connections &amp; check-in permissions
-        </p>
+      <header className="sticky top-0 z-30 bg-background/85 backdrop-blur-xl border-b border-border/70 px-5 pt-safe pb-3 flex items-center justify-between">
+        <h1 className="text-xl font-bold tracking-[-0.03em]">Circle</h1>
+        <span className="font-mono text-xs text-muted">
+          {friends.length} {friends.length === 1 ? "member" : "members"}
+        </span>
       </header>
 
-      <div className="px-4 py-4 space-y-4">
-        <section className="bg-surface border border-border rounded-2xl p-4 space-y-3">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <Ticket className="w-4 h-4 text-accent" />
-              <h2 className="text-sm font-semibold">Invite allowance</h2>
+      <div className="px-4 py-4 space-y-5">
+        {/* Obsidian Club Pass / Invites Hero */}
+        <section className="rounded-3xl bg-obsidian text-white bg-dot-grid-dark border border-white/10 p-5 shadow-[0_14px_32px_rgba(11,13,17,0.22)] space-y-4">
+          <div className="flex items-end justify-between">
+            <div>
+              <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-white/55">
+                Club Passes
+              </p>
+              <div className="flex items-baseline gap-2 mt-1">
+                <span className="text-4xl font-bold font-mono tracking-[-0.04em] leading-none">
+                  {remainingInvites}
+                </span>
+                <span className="text-xs text-white/55 font-mono">
+                  / 50 left
+                </span>
+              </div>
             </div>
-            <span className="font-mono text-xs bg-surface-muted px-2.5 py-1 rounded-full">
-              {remainingInvites} / 50 left
-            </span>
+            {redeemedCount > 0 && (
+              <span className="text-[11px] font-mono text-[#60a5fa]">
+                {redeemedCount} joined
+              </span>
+            )}
           </div>
-
-          <p className="text-xs text-muted leading-relaxed">
-            Sending an invite reserves a slot and consumes it on first
-            redemption. Redeemed so far:{" "}
-            <span className="font-mono text-foreground">{redeemedCount}</span>.
-          </p>
 
           <button
             type="button"
             onClick={() => void createInvite()}
             disabled={creatingInvite || remainingInvites <= 0}
-            className="w-full py-2.5 rounded-xl bg-foreground text-background text-xs font-medium inline-flex items-center justify-center gap-1.5 disabled:opacity-40 active:scale-[0.99] transition"
+            className="duo-btn-blue w-full py-2.5 text-xs inline-flex items-center justify-center gap-1.5 disabled:opacity-40"
           >
             {creatingInvite ? (
               <Loader2 className="w-3.5 h-3.5 animate-spin" />
             ) : (
               <UserPlus className="w-3.5 h-3.5" />
             )}
-            Create single-use invite link
+            Create invite link
           </button>
 
           {error && (
-            <p className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-xl p-2.5">
+            <p className="text-xs text-red-300 bg-red-950/60 border border-red-800/60 rounded-xl p-2.5">
               {error}
             </p>
           )}
 
           {pendingInvites.length > 0 && (
-            <div className="pt-1 space-y-2">
-              <p className="text-[11px] font-medium text-muted uppercase tracking-wider">
-                Pending ({pendingInvites.length})
-              </p>
+            <div className="pt-2 border-t border-white/10 space-y-2">
               {pendingInvites.map((inv) => (
                 <div
                   key={inv.id}
-                  className="flex items-center justify-between gap-2 bg-surface-muted rounded-xl px-3 py-2"
+                  className="flex items-center justify-between gap-2 bg-white/8 border border-white/10 rounded-xl px-3 py-2"
                 >
-                  <span className="font-mono text-xs text-foreground truncate">
+                  <span className="font-mono text-xs text-white/90 truncate">
                     {inv.code}
                   </span>
                   <div className="flex items-center gap-1.5 shrink-0">
                     <button
                       type="button"
                       onClick={() => void copyLink(inv.code)}
-                      className="inline-flex items-center gap-1 text-[11px] font-medium bg-surface border border-border px-2 py-1 rounded-lg"
+                      className="inline-flex items-center gap-1 text-[11px] font-semibold bg-white text-obsidian px-2.5 py-1 rounded-lg active:scale-95 transition"
                     >
                       {copiedCode === inv.code ? (
                         <>
-                          <Check className="w-3 h-3 text-accent" />
+                          <Check className="w-3 h-3 text-grid-blue" />
                           Copied
                         </>
                       ) : (
                         <>
                           <Copy className="w-3 h-3" />
-                          Copy link
+                          Copy
                         </>
                       )}
                     </button>
                     <button
                       type="button"
                       onClick={() => void revokeInvite(inv.id)}
-                      className="text-[11px] text-muted hover:text-foreground px-1.5 py-1"
+                      aria-label="Revoke invite"
+                      className="p-1 text-white/50 hover:text-white transition"
                     >
-                      Revoke
+                      <X className="w-3.5 h-3.5" />
                     </button>
                   </div>
                 </div>
@@ -256,55 +254,57 @@ export default function CirclePage() {
           )}
         </section>
 
-        <section className="bg-surface border border-border rounded-2xl p-4 space-y-3">
-          <div>
-            <h2 className="text-sm font-semibold">
-              Friends ({friends.length})
-            </h2>
-            <p className="text-xs text-muted mt-0.5">
-              Opt friends in for missed check-in prompts. Blocking immediately
-              revokes access to your restricted posts and media.
-            </p>
-          </div>
+        {/* Clean Hairline Roster */}
+        <section className="space-y-2">
+          <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted px-1">
+            Members
+          </p>
 
           {friends.length === 0 ? (
-            <p className="text-xs text-muted py-2">
-              No friends connected yet. Share a single-use invite link above to
-              bring your first circle onto Grid.
-            </p>
+            <div className="club-panel p-6 text-center text-xs text-muted">
+              Share an invite link above to bring close friends into your
+              circle.
+            </div>
           ) : (
-            <ul className="divide-y divide-border">
+            <ul className="club-panel divide-y divide-border overflow-hidden">
               {friends.map((friend) => (
                 <li
                   key={friend.id}
-                  className="py-3 first:pt-1 last:pb-0 flex items-center justify-between gap-3"
+                  className="px-4 py-3.5 flex items-center justify-between gap-3"
                 >
-                  <UserIdentity
-                    userId={friend.id}
-                    name={friend.displayName}
-                    handle={friend.handle}
-                    initialStreak={friend.liveStreak}
-                    size="sm"
-                  />
+                  <div className="flex items-center gap-3 min-w-0">
+                    <MemberAvatar
+                      seed={friend.id}
+                      name={friend.displayName}
+                      size="md"
+                    />
+                    <UserIdentity
+                      userId={friend.id}
+                      name={friend.displayName}
+                      handle={friend.handle}
+                      initialStreak={friend.liveStreak}
+                      size="sm"
+                    />
+                  </div>
 
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-1.5 shrink-0">
                     <button
                       type="button"
                       onClick={() => void toggleNudge(friend)}
-                      className={`text-[11px] font-medium px-2.5 py-1 rounded-full border transition ${
+                      className={`text-[11px] font-semibold px-2.5 py-1 rounded-full border transition ${
                         friend.nudgeOptIn
-                          ? "bg-accent-soft border-accent text-accent"
-                          : "bg-surface-muted border-border text-muted"
+                          ? "bg-grid-blue-soft border-grid-blue/35 text-grid-blue"
+                          : "bg-surface-muted border-transparent text-muted hover:text-foreground"
                       }`}
                     >
-                      {friend.nudgeOptIn ? "Check-ins on" : "Check-ins off"}
+                      {friend.nudgeOptIn ? "Nudges on" : "Nudges off"}
                     </button>
                     <button
                       type="button"
                       onClick={() => void blockFriend(friend)}
                       aria-label={`Block ${friend.displayName}`}
-                      title="Block and revoke access"
-                      className="p-1.5 text-muted hover:text-red-600 rounded-lg transition"
+                      title="Block"
+                      className="p-1.5 text-muted hover:text-red-500 rounded-lg transition"
                     >
                       <ShieldBan className="w-4 h-4" />
                     </button>

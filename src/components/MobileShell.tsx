@@ -18,7 +18,7 @@ const NAV_ITEMS = [
 
 const HIDE_NAV_PREFIXES = ["/invite", "/login"];
 
-const NAV_SPRING = {
+const DOCK_SPRING = {
   type: "spring" as const,
   stiffness: 400,
   damping: 25,
@@ -39,9 +39,9 @@ function MobileShellContent({ children }: { children: React.ReactNode }) {
       {!hideNav && (
         <nav
           aria-label="Primary navigation"
-          className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-[430px] bg-surface/95 backdrop-blur-md border-t-2 border-border pb-safe pt-2 px-2 z-40"
+          className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-[430px] bg-surface/85 backdrop-blur-xl border-t border-border pb-safe pt-2 px-3 z-40"
         >
-          <ul className="grid grid-cols-5 gap-1">
+          <ul className="grid grid-cols-5">
             {NAV_ITEMS.map(({ href, label, icon: Icon }) => {
               const active =
                 href === "/" ? pathname === "/" : pathname.startsWith(href);
@@ -50,29 +50,35 @@ function MobileShellContent({ children }: { children: React.ReactNode }) {
                 <li key={href} className="relative">
                   <Link
                     href={href}
-                    className={`relative flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-xl transition-colors ${
+                    className={`relative flex flex-col items-center justify-center gap-1 py-1.5 transition-colors ${
                       active
-                        ? "text-grid-blue font-bold"
+                        ? "text-grid-blue"
                         : "text-muted hover:text-foreground"
                     }`}
                   >
-                    {active && (
-                      <motion.span
-                        layoutId="bottom-nav-active-pill"
-                        transition={NAV_SPRING}
-                        className="absolute inset-0 rounded-xl bg-grid-blue-soft/85 border-2 border-grid-blue/35 -z-10"
-                      />
-                    )}
                     <motion.span
                       animate={{ scale: active ? 1.08 : 1 }}
-                      transition={NAV_SPRING}
+                      transition={DOCK_SPRING}
                     >
                       <Icon
-                        className="w-5 h-5"
-                        strokeWidth={active ? 2.4 : 1.85}
+                        className="w-[21px] h-[21px]"
+                        strokeWidth={active ? 2.3 : 1.7}
                       />
                     </motion.span>
-                    <span className="text-[10px] tracking-tight">{label}</span>
+                    <span
+                      className={`text-[10px] tracking-tight ${
+                        active ? "font-semibold" : "font-medium"
+                      }`}
+                    >
+                      {label}
+                    </span>
+                    {active && (
+                      <motion.span
+                        layoutId="dock-indicator"
+                        transition={DOCK_SPRING}
+                        className="w-4 h-[3px] rounded-full bg-grid-blue mt-0.5"
+                      />
+                    )}
                   </Link>
                 </li>
               );
@@ -95,7 +101,7 @@ export function MobileShell({ children }: { children: React.ReactNode }) {
 
   return (
     <LiveStreakProvider>
-      <div className="w-full max-w-[430px] min-h-dvh bg-background flex flex-col relative shadow-[0_0_40px_rgba(15,17,21,0.08)] sm:border-x sm:border-border">
+      <div className="w-full max-w-[430px] min-h-dvh bg-background flex flex-col relative shadow-[0_0_50px_rgba(11,13,17,0.12)] sm:border-x sm:border-border">
         <Suspense
           fallback={<main className="flex-1 flex flex-col">{children}</main>}
         >

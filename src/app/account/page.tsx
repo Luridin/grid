@@ -16,6 +16,7 @@ import {
 import { AuthGate } from "@/components/AuthGate";
 import { useLiveStreaks } from "@/components/LiveStreakProvider";
 import { UserIdentity } from "@/components/UserIdentity";
+import { MemberAvatar } from "@/components/MemberAvatar";
 import { clearClientCache, getCached, setCached } from "@/lib/client-cache";
 import type { LiveStreakBadgeData } from "@/lib/live-streaks";
 import {
@@ -171,7 +172,7 @@ export default function AccountPage() {
 
   async function handleDeleteAccount() {
     const confirmed = window.confirm(
-      "Permanently delete your Grid account, posts, habit logs, and all private media? This cannot be undone."
+      "Permanently delete your Grid account, posts, and logs? This cannot be undone."
     );
     if (!confirmed) return;
 
@@ -190,8 +191,8 @@ export default function AccountPage() {
   if (loading) {
     return (
       <div className="flex-1 flex items-center justify-center py-20 text-xs text-muted gap-2">
-        <Loader2 className="w-4 h-4 animate-spin text-accent" />
-        Loading account...
+        <Loader2 className="w-4 h-4 animate-spin text-grid-blue" />
+        Loading...
       </div>
     );
   }
@@ -202,189 +203,190 @@ export default function AccountPage() {
 
   return (
     <div className="flex flex-col">
-      <header className="sticky top-0 z-30 bg-background/90 backdrop-blur-md border-b border-border px-5 pt-safe pb-3 flex items-center justify-between gap-2">
-        <div className="min-w-0">
-          <UserIdentity
-            userId={userId}
-            name={displayName || "Account"}
-            initialStreak={initialStreak}
-            size="md"
-          />
-          <p className="text-xs text-muted truncate">
-            @{handle} · {email}
-          </p>
-        </div>
+      <header className="sticky top-0 z-30 bg-background/85 backdrop-blur-xl border-b border-border/70 px-5 pt-safe pb-3 flex items-center justify-between">
+        <h1 className="text-xl font-bold tracking-[-0.03em]">Account</h1>
         <button
           type="button"
           onClick={() => void handleLogout()}
-          className="inline-flex items-center gap-1 text-xs text-muted hover:text-foreground px-2.5 py-1.5 rounded-lg border border-border bg-surface"
+          className="inline-flex items-center gap-1.5 text-xs font-medium text-muted hover:text-foreground transition"
         >
           <LogOut className="w-3.5 h-3.5" />
           Sign out
         </button>
       </header>
 
-      <div className="px-4 py-4 space-y-4">
-        {/* Appearance / Dark Mode */}
-        <section className="bg-surface border border-border rounded-2xl p-4 space-y-3">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              {theme === "dark" ? (
-                <Moon className="w-4 h-4 text-accent" />
-              ) : (
-                <Sun className="w-4 h-4 text-accent" />
-              )}
-              <h2 className="text-sm font-semibold">Appearance</h2>
-            </div>
-            <span className="text-[11px] text-muted capitalize">{theme}</span>
-          </div>
-
-          <div className="grid grid-cols-3 gap-1.5 p-1 rounded-xl bg-surface-muted border border-border">
-            {(
-              [
-                { id: "light", label: "Light", icon: Sun },
-                { id: "dark", label: "Dark", icon: Moon },
-                { id: "system", label: "System", icon: Monitor },
-              ] as const
-            ).map(({ id, label, icon: Icon }) => {
-              const active = theme === id;
-              return (
-                <button
-                  key={id}
-                  type="button"
-                  onClick={() => handleThemeSelect(id)}
-                  className={`py-2 rounded-lg text-xs font-medium inline-flex items-center justify-center gap-1.5 transition ${
-                    active
-                      ? "bg-surface text-foreground shadow-xs"
-                      : "text-muted hover:text-foreground"
-                  }`}
-                >
-                  <Icon className="w-3.5 h-3.5" />
-                  {label}
-                </button>
-              );
-            })}
-          </div>
-
-          <div className="pt-2 border-t border-border flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2">
-              {soundMuted ? (
-                <VolumeX className="w-4 h-4 text-muted" />
-              ) : (
-                <Volume2 className="w-4 h-4 text-grid-blue" />
-              )}
-              <div>
-                <p className="text-xs font-semibold text-foreground">
-                  UI sound effects
-                </p>
-                <p className="text-[11px] text-muted">
-                  Soft pop on habit check-off &amp; completion chime
-                </p>
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={handleToggleSound}
-              className={`text-[11px] font-semibold px-3 py-1.5 rounded-full border-2 transition ${
-                soundMuted
-                  ? "bg-surface-muted border-border text-muted"
-                  : "bg-grid-blue-soft border-grid-blue/40 text-grid-blue"
-              }`}
-            >
-              {soundMuted ? "Muted" : "On"}
-            </button>
-          </div>
-        </section>
-
-        {/* Quiet Hours & Notification Controls */}
-        <section className="bg-surface border border-border rounded-2xl p-4 space-y-3">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <Moon className="w-4 h-4 text-muted" />
-              <h2 className="text-sm font-semibold">
-                Reminders &amp; quiet hours
-              </h2>
-              {savedNotice && (
-                <span className="text-[11px] text-accent">{savedNotice}</span>
-              )}
-            </div>
-            <button
-              type="button"
-              onClick={() => {
-                const next = !notificationsOn;
-                setNotificationsOn(next);
-                void savePreferences({ notificationsEnabled: next });
-              }}
-              className={`text-[11px] font-medium px-2.5 py-1 rounded-full border ${
-                notificationsOn
-                  ? "bg-accent-soft border-accent text-accent"
-                  : "bg-surface-muted border-border text-muted"
-              }`}
-            >
-              {notificationsOn ? "Enabled" : "Paused"}
-            </button>
-          </div>
-
-          <div className="grid grid-cols-2 gap-2">
-            <label className="bg-surface-muted rounded-xl p-2.5 text-xs space-y-1">
-              <span className="text-muted block">Quiet from</span>
-              <input
-                type="time"
-                value={quietStart}
-                onChange={(e) => {
-                  setQuietStart(e.target.value);
-                  void savePreferences({ quietHoursStart: e.target.value });
-                }}
-                className="bg-transparent font-mono text-sm text-foreground w-full focus:outline-none"
-              />
-            </label>
-            <label className="bg-surface-muted rounded-xl p-2.5 text-xs space-y-1">
-              <span className="text-muted block">Until</span>
-              <input
-                type="time"
-                value={quietEnd}
-                onChange={(e) => {
-                  setQuietEnd(e.target.value);
-                  void savePreferences({ quietHoursEnd: e.target.value });
-                }}
-                className="bg-transparent font-mono text-sm text-foreground w-full focus:outline-none"
-              />
-            </label>
-          </div>
-        </section>
-
-        {/* Always-accessible Account Data Controls */}
-        <section className="bg-surface border border-border rounded-2xl p-4 space-y-3">
-          <div>
-            <h2 className="text-sm font-semibold">Your data</h2>
-            <p className="text-xs text-muted mt-0.5">
-              Download a full JSON copy of your posts and activity logs, or
-              permanently delete your account.
+      <div className="px-4 py-4 space-y-5">
+        {/* Obsidian Member Profile Card */}
+        <section className="rounded-3xl bg-obsidian text-white bg-dot-grid-dark border border-white/10 p-5 shadow-[0_14px_32px_rgba(11,13,17,0.22)] flex items-center gap-3.5">
+          <MemberAvatar
+            seed={userId}
+            name={displayName || "Member"}
+            size="lg"
+          />
+          <div className="min-w-0">
+            <UserIdentity
+              userId={userId}
+              name={displayName || "Member"}
+              initialStreak={initialStreak}
+              size="md"
+              className="[&_span:first-child]:text-white"
+            />
+            <p className="text-xs text-white/55 font-mono truncate mt-0.5">
+              @{handle} · {email}
             </p>
           </div>
+        </section>
 
-          <div className="space-y-2">
+        {/* Grouped Preferences Panel */}
+        <section className="space-y-2">
+          <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted px-1">
+            Preferences
+          </p>
+
+          <div className="club-panel divide-y divide-border overflow-hidden">
+            {/* Theme */}
+            <div className="p-4 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="text-sm font-semibold">Theme</span>
+                <span className="text-xs text-muted capitalize">{theme}</span>
+              </div>
+              <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-surface-muted">
+                {(
+                  [
+                    { id: "light", label: "Light", icon: Sun },
+                    { id: "dark", label: "Dark", icon: Moon },
+                    { id: "system", label: "Auto", icon: Monitor },
+                  ] as const
+                ).map(({ id, label, icon: Icon }) => {
+                  const active = theme === id;
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => handleThemeSelect(id)}
+                      className={`py-1.5 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition ${
+                        active
+                          ? "bg-surface text-foreground shadow-xs"
+                          : "text-muted hover:text-foreground"
+                      }`}
+                    >
+                      <Icon className="w-3.5 h-3.5" />
+                      {label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Sound Effects */}
+            <div className="p-4 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                {soundMuted ? (
+                  <VolumeX className="w-4 h-4 text-muted" />
+                ) : (
+                  <Volume2 className="w-4 h-4 text-grid-blue" />
+                )}
+                <span className="text-sm font-semibold">Sound effects</span>
+              </div>
+              <button
+                type="button"
+                onClick={handleToggleSound}
+                className={`text-xs font-semibold px-3 py-1 rounded-full border transition ${
+                  soundMuted
+                    ? "bg-surface-muted border-transparent text-muted"
+                    : "bg-grid-blue-soft border-grid-blue/35 text-grid-blue"
+                }`}
+              >
+                {soundMuted ? "Muted" : "On"}
+              </button>
+            </div>
+
+            {/* Reminders & Quiet Hours */}
+            <div className="p-4 space-y-3">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <span className="text-sm font-semibold">Quiet hours</span>
+                  {savedNotice && (
+                    <span className="text-[11px] font-mono text-grid-blue">
+                      {savedNotice}
+                    </span>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = !notificationsOn;
+                    setNotificationsOn(next);
+                    void savePreferences({ notificationsEnabled: next });
+                  }}
+                  className={`text-xs font-semibold px-3 py-1 rounded-full border transition ${
+                    notificationsOn
+                      ? "bg-grid-blue-soft border-grid-blue/35 text-grid-blue"
+                      : "bg-surface-muted border-transparent text-muted"
+                  }`}
+                >
+                  {notificationsOn ? "On" : "Paused"}
+                </button>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <label className="bg-surface-muted rounded-xl px-3 py-2 text-xs flex items-center justify-between">
+                  <span className="text-muted">From</span>
+                  <input
+                    type="time"
+                    value={quietStart}
+                    onChange={(e) => {
+                      setQuietStart(e.target.value);
+                      void savePreferences({ quietHoursStart: e.target.value });
+                    }}
+                    className="bg-transparent font-mono text-xs text-foreground focus:outline-none"
+                  />
+                </label>
+                <label className="bg-surface-muted rounded-xl px-3 py-2 text-xs flex items-center justify-between">
+                  <span className="text-muted">Until</span>
+                  <input
+                    type="time"
+                    value={quietEnd}
+                    onChange={(e) => {
+                      setQuietEnd(e.target.value);
+                      void savePreferences({ quietHoursEnd: e.target.value });
+                    }}
+                    className="bg-transparent font-mono text-xs text-foreground focus:outline-none"
+                  />
+                </label>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* Data & Account Controls */}
+        <section className="space-y-2">
+          <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted px-1">
+            Data
+          </p>
+
+          <div className="club-panel divide-y divide-border overflow-hidden">
             <a
               href="/api/account/export"
               download="grid-account-export.json"
-              className="w-full py-2.5 px-3 rounded-xl border border-border bg-background text-xs font-medium inline-flex items-center justify-center gap-2 hover:bg-surface-muted transition"
+              className="px-4 py-3.5 text-sm font-medium flex items-center justify-between hover:bg-surface-muted/50 transition"
             >
-              <Download className="w-3.5 h-3.5" />
-              Export my data (JSON)
+              <span>Export data (JSON)</span>
+              <Download className="w-4 h-4 text-muted" />
             </a>
 
             <button
               type="button"
               disabled={deleting}
               onClick={() => void handleDeleteAccount()}
-              className="w-full py-2.5 px-3 rounded-xl border border-red-200 bg-red-50/60 text-red-700 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-300 dark:hover:bg-red-950/70 text-xs font-medium inline-flex items-center justify-center gap-2 hover:bg-red-50 disabled:opacity-50 transition"
+              className="w-full px-4 py-3.5 text-sm font-medium text-red-600 dark:text-red-400 flex items-center justify-between hover:bg-red-50/50 dark:hover:bg-red-950/30 disabled:opacity-50 transition"
             >
+              <span>Delete account</span>
               {deleting ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                <Loader2 className="w-4 h-4 animate-spin" />
               ) : (
-                <Trash2 className="w-3.5 h-3.5" />
+                <Trash2 className="w-4 h-4" />
               )}
-              Delete account &amp; all private media
             </button>
           </div>
         </section>

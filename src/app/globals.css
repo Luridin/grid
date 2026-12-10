@@ -2,43 +2,47 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
-/* Strict Blue, Black, White & Grey mature palette */
+/* Performance Club Palette — Obsidian Black, Pure White, Cool Slate & Electric Cobalt */
 :root {
   color-scheme: light;
-  --backdrop: #eceef2;
-  --background: #f8f9fb;
+  --backdrop: #eaedf2;
+  --background: #f5f7fa;
   --surface: #ffffff;
-  --surface-muted: #f1f3f6;
-  --foreground: #0f1115;
-  --muted: #646a73;
-  --border: #dfe3ea;
-  --border-lip: #c7cdd8;
+  --surface-muted: #eef1f6;
+  --obsidian: #0b0d11;
+  --obsidian-surface: #14171f;
+  --foreground: #0b0d11;
+  --muted: #68707d;
+  --border: #e3e7ef;
+  --border-lip: #cbd2df;
   --accent: #2563eb;
-  --accent-soft: #eff6ff;
+  --accent-soft: #eaf1ff;
   --grid-blue: #2563eb;
   --grid-blue-lip: #1d4ed8;
-  --grid-blue-soft: #dbeafe;
-  --warn: #3f444d;
-  --warn-soft: #eceff4;
+  --grid-blue-soft: #e0ebff;
+  --warn: #3b4252;
+  --warn-soft: #eaedf3;
 }
 
 html.dark {
   color-scheme: dark;
-  --backdrop: #07080a;
-  --background: #0e1013;
-  --surface: #16191e;
-  --surface-muted: #1f232b;
-  --foreground: #f4f6f9;
-  --muted: #939aa6;
-  --border: #2a2f3a;
-  --border-lip: #090a0d;
+  --backdrop: #040507;
+  --background: #090b0f;
+  --surface: #12151c;
+  --surface-muted: #1a1f29;
+  --obsidian: #12151c;
+  --obsidian-surface: #181c26;
+  --foreground: #f4f6fa;
+  --muted: #8b94a5;
+  --border: #222834;
+  --border-lip: #06070a;
   --accent: #3b82f6;
-  --accent-soft: #172554;
+  --accent-soft: #132245;
   --grid-blue: #3b82f6;
   --grid-blue-lip: #1d4ed8;
-  --grid-blue-soft: #172554;
+  --grid-blue-soft: #132245;
   --warn: #cbd5e1;
-  --warn-soft: #232833;
+  --warn-soft: #1f2532;
 }
 
 @theme inline {
@@ -46,6 +50,8 @@ html.dark {
   --color-background: var(--background);
   --color-surface: var(--surface);
   --color-surface-muted: var(--surface-muted);
+  --color-obsidian: var(--obsidian);
+  --color-obsidian-surface: var(--obsidian-surface);
   --color-foreground: var(--foreground);
   --color-muted: var(--muted);
   --color-border: var(--border);
@@ -55,8 +61,8 @@ html.dark {
   --color-grid-blue-soft: var(--grid-blue-soft);
   --color-warn: var(--warn);
   --color-warn-soft: var(--warn-soft);
-  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
-  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Inter", "Segoe UI", sans-serif;
+  --font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 
 html,
@@ -66,6 +72,7 @@ body {
   font-family: var(--font-sans);
   -webkit-tap-highlight-color: transparent;
   overscroll-behavior-y: none;
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
 }
 
 /* Safe-area helpers for installed iOS/Android PWAs */
@@ -77,25 +84,36 @@ body {
   padding-top: max(0.75rem, env(safe-area-inset-top));
 }
 
-/* ============================================================================
-   Duolingo-inspired Tactile 3D Primitives (Blue, Black, White & Grey)
-   ============================================================================ */
+/* Signature Grid dot-matrix textures */
+.bg-dot-grid-dark {
+  background-image: radial-gradient(rgba(255, 255, 255, 0.1) 1px, transparent 1px);
+  background-size: 16px 16px;
+}
 
-.duo-card {
+.bg-dot-grid-light {
+  background-image: radial-gradient(rgba(11, 13, 17, 0.07) 1px, transparent 1px);
+  background-size: 16px 16px;
+}
+
+html.dark .bg-dot-grid-light {
+  background-image: radial-gradient(rgba(255, 255, 255, 0.06) 1px, transparent 1px);
+}
+
+/* Sleek hair-line card surface */
+.club-panel {
   background: var(--surface);
-  border: 2px solid var(--border);
-  border-bottom-width: 4px;
-  border-bottom-color: var(--border-lip);
+  border: 1px solid var(--border);
   border-radius: 1.25rem;
 }
 
+/* Tactile 3D buttons — reserved strictly for primary actions */
 .duo-btn-blue {
   background: var(--grid-blue);
   color: #ffffff;
-  border: 2px solid var(--grid-blue-lip);
+  border: 1.5px solid var(--grid-blue-lip);
   border-bottom-width: 4px;
   border-radius: 0.9rem;
-  font-weight: 700;
+  font-weight: 600;
   transition: transform 80ms ease, border-bottom-width 80ms ease, filter 120ms ease;
 }
 
@@ -111,10 +129,10 @@ body {
 .duo-btn-dark {
   background: var(--foreground);
   color: var(--background);
-  border: 2px solid var(--foreground);
+  border: 1.5px solid var(--foreground);
   border-bottom-width: 4px;
   border-radius: 0.9rem;
-  font-weight: 700;
+  font-weight: 600;
   transition: transform 80ms ease, border-bottom-width 80ms ease, opacity 120ms ease;
 }
 
@@ -126,8 +144,8 @@ body {
 .duo-btn-outline {
   background: var(--surface);
   color: var(--foreground);
-  border: 2px solid var(--border);
-  border-bottom-width: 4px;
+  border: 1.5px solid var(--border);
+  border-bottom-width: 3px;
   border-bottom-color: var(--border-lip);
   border-radius: 0.9rem;
   font-weight: 600;
@@ -135,48 +153,35 @@ body {
 }
 
 .duo-btn-outline:active:not(:disabled) {
-  transform: translateY(3px);
+  transform: translateY(2px);
   border-bottom-width: 0px;
 }
 
-/* Signature glossy thick progress bar */
-.duo-bar-track {
+/* Sleek telemetry progress track */
+.club-bar-track {
   position: relative;
-  height: 0.875rem;
+  height: 0.45rem;
   width: 100%;
   border-radius: 9999px;
-  background: var(--surface-muted);
-  border: 1.5px solid var(--border);
+  background: rgba(255, 255, 255, 0.14);
   overflow: hidden;
 }
 
-.duo-bar-fill {
-  position: relative;
+.club-bar-fill {
   height: 100%;
   border-radius: 9999px;
-  background: var(--grid-blue);
+  background: #3b82f6;
   transition: width 420ms cubic-bezier(0.34, 1.56, 0.64, 1);
-}
-
-.duo-bar-fill::after {
-  content: "";
-  position: absolute;
-  top: 2px;
-  left: 6px;
-  right: 6px;
-  height: 3.5px;
-  border-radius: 9999px;
-  background: rgba(255, 255, 255, 0.35);
 }
 
 @keyframes xp-float {
   0% {
     opacity: 0;
-    transform: translate(-50%, 8px) scale(0.85);
+    transform: translate(-50%, 8px) scale(0.88);
   }
   18% {
     opacity: 1;
-    transform: translate(-50%, -6px) scale(1.06);
+    transform: translate(-50%, -6px) scale(1.05);
   }
   80% {
     opacity: 1;
@@ -189,5 +194,5 @@ body {
 }
 
 .animate-xp-pop {
-  animation: xp-float 1.35s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: xp-float 1.3s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }

@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { CheckCircle2, Loader2, Lock, MessageCircle, Trash2 } from "lucide-react";
+import { Loader2, Trash2 } from "lucide-react";
 import { AuthGate } from "@/components/AuthGate";
 import { useLiveStreaks } from "@/components/LiveStreakProvider";
 import { UserIdentity } from "@/components/UserIdentity";
@@ -41,7 +41,6 @@ function formatPostDate(iso: string) {
   return new Intl.DateTimeFormat("en-IN", {
     day: "numeric",
     month: "short",
-    year: "numeric",
     hour: "numeric",
     minute: "2-digit",
   }).format(new Date(iso));
@@ -58,7 +57,6 @@ export default function TimelinePage() {
   const [displayName, setDisplayName] = useState(
     cached?.profile?.display_name ?? ""
   );
-  const [handle, setHandle] = useState(cached?.profile?.handle ?? "");
   const [posts, setPosts] = useState<TimelinePost[]>(cached?.posts ?? []);
   const [deletingPostId, setDeletingPostId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -76,7 +74,6 @@ export default function TimelinePage() {
       setAuthenticated(true);
       setUserId(data.userId ?? null);
       setDisplayName(data.profile?.display_name ?? "");
-      setHandle(data.profile?.handle ?? "");
       if (data.liveStreaks) {
         hydrateStreaks(data.liveStreaks);
       }
@@ -91,9 +88,7 @@ export default function TimelinePage() {
   }, [loadTimeline]);
 
   async function handleDelete(postId: string) {
-    const confirmed = window.confirm(
-      "Delete this post? It will be removed from your timeline and circle feed."
-    );
+    const confirmed = window.confirm("Delete this post?");
     if (!confirmed) return;
 
     setError(null);
@@ -116,8 +111,8 @@ export default function TimelinePage() {
   if (loading) {
     return (
       <div className="flex-1 flex items-center justify-center py-20 text-xs text-muted gap-2">
-        <Loader2 className="w-4 h-4 animate-spin text-accent" />
-        Loading your timeline...
+        <Loader2 className="w-4 h-4 animate-spin text-grid-blue" />
+        Loading...
       </div>
     );
   }
@@ -128,18 +123,15 @@ export default function TimelinePage() {
 
   return (
     <div className="flex flex-col">
-      <header className="sticky top-0 z-30 bg-background/90 backdrop-blur-md border-b border-border px-5 pt-safe pb-3 flex items-center justify-between gap-2">
+      <header className="sticky top-0 z-30 bg-background/85 backdrop-blur-xl border-b border-border/70 px-5 pt-safe pb-3 flex items-center justify-between gap-2">
         <div className="min-w-0">
           <UserIdentity
             userId={userId}
             name={displayName || "Timeline"}
             size="md"
           />
-          <p className="text-xs text-muted">
-            {handle ? `@${handle} · ` : ""}Your posts, newest first
-          </p>
         </div>
-        <span className="font-mono text-xs bg-surface-muted px-2.5 py-1 rounded-full text-muted">
+        <span className="font-mono text-xs text-muted shrink-0">
           {posts.length} {posts.length === 1 ? "post" : "posts"}
         </span>
       </header>
@@ -152,77 +144,53 @@ export default function TimelinePage() {
         )}
 
         {posts.length === 0 ? (
-          <div className="bg-surface border border-border rounded-2xl p-6 text-center space-y-2">
-            <p className="text-sm font-medium">No posts yet</p>
-            <p className="text-xs text-muted leading-relaxed">
-              Posts and habit check-ins you publish will appear here in
-              chronological order, newest first.
+          <div className="club-panel p-8 text-center space-y-1.5">
+            <p className="text-sm font-semibold">No entries yet</p>
+            <p className="text-xs text-muted">
+              Your posts and shared check-ins will log here.
             </p>
           </div>
         ) : (
-          <div className="relative pl-5 space-y-4 before:content-[''] before:absolute before:left-[7px] before:top-2 before:bottom-2 before:w-px before:bg-border">
+          <div className="relative pl-5 space-y-3.5 before:content-[''] before:absolute before:left-[6px] before:top-3 before:bottom-3 before:w-px before:bg-border">
             {posts.map((post) => (
               <article
                 key={post.id}
-                className="relative bg-surface border border-border rounded-2xl p-4 space-y-2.5"
+                className="relative club-panel p-4 space-y-2.5"
               >
                 <span
                   aria-hidden="true"
-                  className="absolute -left-[18px] top-5 w-2.5 h-2.5 rounded-full bg-accent border-2 border-background"
+                  className="absolute -left-[18px] top-5 w-2.5 h-2.5 rounded-full bg-grid-blue ring-4 ring-background"
                 />
 
                 <div className="flex items-center justify-between gap-2">
                   <time className="font-mono text-[11px] text-muted">
                     {formatPostDate(post.createdAt)}
                   </time>
-                  <div className="flex items-center gap-1.5">
-                    <span className="inline-flex items-center gap-1 text-[11px] text-muted bg-surface-muted px-2 py-0.5 rounded-full">
-                      <Lock className="w-3 h-3" />
-                      Friends
-                    </span>
-                    <button
-                      type="button"
-                      disabled={deletingPostId === post.id}
-                      onClick={() => void handleDelete(post.id)}
-                      aria-label="Delete post"
-                      className="p-1 text-muted hover:text-red-600 disabled:opacity-40 rounded-lg transition"
-                    >
-                      {deletingPostId === post.id ? (
-                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                      ) : (
-                        <Trash2 className="w-3.5 h-3.5" />
-                      )}
-                    </button>
-                  </div>
+                  <button
+                    type="button"
+                    disabled={deletingPostId === post.id}
+                    onClick={() => void handleDelete(post.id)}
+                    aria-label="Delete post"
+                    className="p-1 text-muted hover:text-red-500 disabled:opacity-40 rounded-lg transition"
+                  >
+                    {deletingPostId === post.id ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Trash2 className="w-3.5 h-3.5" />
+                    )}
+                  </button>
                 </div>
 
-                {post.kind === "checkin" && (
-                  <div>
-                    <span className="inline-flex items-center gap-1 text-[11px] font-medium text-accent bg-accent-soft px-2 py-0.5 rounded-full">
-                      <CheckCircle2 className="w-3 h-3" />
-                      Habit check-in
-                    </span>
-                  </div>
-                )}
-
                 {post.caption && (
-                  <p className="text-sm leading-relaxed text-foreground whitespace-pre-wrap">
+                  <p className="text-[15px] font-medium leading-relaxed text-foreground whitespace-pre-wrap">
                     {post.caption}
                   </p>
                 )}
 
                 {post.responses.length > 0 && (
-                  <div className="pt-2 border-t border-border/70 space-y-1.5">
-                    <p className="text-[11px] text-muted inline-flex items-center gap-1">
-                      <MessageCircle className="w-3 h-3" />
-                      {post.responses.length}{" "}
-                      {post.responses.length === 1 ? "comment" : "comments"}
-                    </p>
+                  <div className="pt-2.5 border-t border-border space-y-1.5">
                     {post.responses.map((r) => (
-                      <div
-                        key={r.id}
-                        className="text-xs bg-surface-muted/60 rounded-xl px-3 py-1.5"
-                      >
+                      <div key={r.id} className="text-xs leading-relaxed">
                         <UserIdentity
                           userId={r.authorId}
                           name={r.authorName}
@@ -231,7 +199,7 @@ export default function TimelinePage() {
                           inline
                           className="mr-1.5"
                         />
-                        <span className="text-foreground/90">{r.body}</span>
+                        <span className="text-foreground/85">{r.body}</span>
                       </div>
                     ))}
                   </div>

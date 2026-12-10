@@ -6,23 +6,16 @@ import { AnimatePresence, motion } from "framer-motion";
 import confetti from "canvas-confetti";
 import {
   AlertTriangle,
-  BarChart3,
-  BellRing,
   CalendarClock,
   Check,
-  CheckCircle2,
   Clock,
-  Flame,
   Loader2,
-  Lock,
   Minus,
   Plus,
   RotateCcw,
-  Settings2,
   Share2,
   ShieldCheck,
   Sparkles,
-  Trash2,
   X,
 } from "lucide-react";
 import { AuthGate } from "@/components/AuthGate";
@@ -112,10 +105,12 @@ function getLocalHour() {
 
 function getLocalTodayLabel() {
   return new Intl.DateTimeFormat("en-IN", {
-    weekday: "long",
+    weekday: "short",
     day: "numeric",
     month: "short",
-  }).format(new Date());
+  })
+    .format(new Date())
+    .toUpperCase();
 }
 
 function getLocalDayOfWeek() {
@@ -135,7 +130,7 @@ function fireGridConfetti() {
         "#60A5FA",
         "#FFFFFF",
         "#D4D4D8",
-        "#0F1115",
+        "#0B0D11",
       ],
       disableForReducedMotion: true,
     });
@@ -150,7 +145,7 @@ export default function TodayPage() {
   const todayLabel = useSyncExternalStore(
     emptySubscribe,
     getLocalTodayLabel,
-    () => "Today"
+    () => "TODAY"
   );
   const localDate = useSyncExternalStore(
     emptySubscribe,
@@ -220,15 +215,7 @@ export default function TodayPage() {
     }[]
   >(cachedToday?.optedInFriends ?? []);
 
-  const [durationDrafts, setDurationDrafts] = useState<Record<string, string>>(
-    {}
-  );
-  const [amountDrafts, setAmountDrafts] = useState<Record<string, string>>({});
-  const [editingLogIds, setEditingLogIds] = useState<Record<string, boolean>>(
-    {}
-  );
   const [savingId, setSavingId] = useState<string | null>(null);
-  const [removingId, setRemovingId] = useState<string | null>(null);
   const [resettingAll, setResettingAll] = useState(false);
   const [recovering, setRecovering] = useState(false);
   const [sharedIds, setSharedIds] = useState<Record<string, boolean>>({});
@@ -237,7 +224,6 @@ export default function TodayPage() {
   const [infoNotice, setInfoNotice] = useState<string | null>(null);
   const [analyticsRefreshKey, setAnalyticsRefreshKey] = useState(0);
 
-  // Instant Perfect Day / Milestone celebration banner + floating XP toast
   const [xpToast, setXpToast] = useState<{ id: number; label: string } | null>(
     null
   );
@@ -251,69 +237,47 @@ export default function TodayPage() {
   const [editingCommitment, setEditingCommitment] =
     useState<EditableCommitment | null>(null);
 
-  const loadToday = useCallback(async (dateStr: string, hourVal: number) => {
-    try {
-      const qs = `?date=${encodeURIComponent(dateStr)}&hour=${hourVal}`;
-      const res = await fetch(`/api/today${qs}`, { cache: "no-store" });
-      const data = (await res.json()) as TodayPayload;
-      if (!data.authenticated) {
-        setAuthenticated(false);
+  const loadToday = useCallback(
+    async (dateStr: string, hourVal: number) => {
+      try {
+        const qs = `?date=${encodeURIComponent(dateStr)}&hour=${hourVal}`;
+        const res = await fetch(`/api/today${qs}`, { cache: "no-store" });
+        const data = (await res.json()) as TodayPayload;
+        if (!data.authenticated) {
+          setAuthenticated(false);
+          setLoading(false);
+          return;
+        }
+        setCached("today", data);
+        setAuthenticated(true);
+        setUserId(data.userId ?? null);
+        setYesterdayDate(data.yesterdayDate ?? "");
+        setCommitments(data.commitments ?? []);
+        setTodayLogs(data.todayLogsByCommitment ?? {});
+        setYesterdayLogs(data.yesterdayLogsByCommitment ?? {});
+        setTodaySummary(data.todaySummary ?? null);
+        setYesterdaySummary(data.yesterdaySummary ?? null);
+        setStreak(data.streak ?? null);
+        setGraceOpen(Boolean(data.graceWindowOpenForYesterday));
+        setCanRescheduleStrength(Boolean(data.canRescheduleStrengthThisWeek));
+        setCanForgotOverride(Boolean(data.canUseMonthlyForgotOverride));
+        setLast7Days(data.last7Days ?? []);
+        setOptedInFriends(data.optedInFriends ?? []);
+        if (data.liveStreaks) {
+          hydrateStreaks(data.liveStreaks);
+        }
+        if (data.userId && data.streak) {
+          setLiveStreak(data.userId, {
+            currentStreak: data.streak.current_streak,
+            todayStatus: data.streak.today_status ?? "PENDING",
+          });
+        }
+      } finally {
         setLoading(false);
-        return;
       }
-      setCached("today", data);
-      setAuthenticated(true);
-      setUserId(data.userId ?? null);
-      setYesterdayDate(data.yesterdayDate ?? "");
-      setCommitments(data.commitments ?? []);
-      setTodayLogs(data.todayLogsByCommitment ?? {});
-      setYesterdayLogs(data.yesterdayLogsByCommitment ?? {});
-      setTodaySummary(data.todaySummary ?? null);
-      setYesterdaySummary(data.yesterdaySummary ?? null);
-      setStreak(data.streak ?? null);
-      setGraceOpen(Boolean(data.graceWindowOpenForYesterday));
-      setCanRescheduleStrength(Boolean(data.canRescheduleStrengthThisWeek));
-      setCanForgotOverride(Boolean(data.canUseMonthlyForgotOverride));
-      setLast7Days(data.last7Days ?? []);
-      setOptedInFriends(data.optedInFriends ?? []);
-      if (data.liveStreaks) {
-        hydrateStreaks(data.liveStreaks);
-      }
-      if (data.userId && data.streak) {
-        setLiveStreak(data.userId, {
-          currentStreak: data.streak.current_streak,
-          todayStatus: data.streak.today_status ?? "PENDING",
-        });
-      }
-
-      setDurationDrafts((prev) => {
-        const next = { ...prev };
-        for (const c of data.commitments ?? []) {
-          const log = data.todayLogsByCommitment?.[c.id];
-          if (log?.duration_minutes) {
-            next[c.id] = String(log.duration_minutes);
-          } else if (!next[c.id]) {
-            next[c.id] = String(c.daily_target ?? 15);
-          }
-        }
-        return next;
-      });
-      setAmountDrafts((prev) => {
-        const next = { ...prev };
-        for (const c of data.commitments ?? []) {
-          const log = data.todayLogsByCommitment?.[c.id];
-          if (log?.amount !== null && log?.amount !== undefined) {
-            next[c.id] = String(log.amount);
-          } else if (next[c.id] === undefined) {
-            next[c.id] = "0";
-          }
-        }
-        return next;
-      });
-    } finally {
-      setLoading(false);
-    }
-  }, [hydrateStreaks, setLiveStreak]);
+    },
+    [hydrateStreaks, setLiveStreak]
+  );
 
   useEffect(() => {
     if (localDate) {
@@ -338,7 +302,6 @@ export default function TodayPage() {
     if (!localDate || !activeDate) return;
     setFeedback(null);
 
-    // Snapshot for rollback if server rejects
     const prevTodayLogs = todayLogs;
     const prevYesterdayLogs = yesterdayLogs;
     const prevTodaySummary = todaySummary;
@@ -356,7 +319,9 @@ export default function TodayPage() {
       commitment.daily_target ??
       0;
     const nextAmount =
-      overrides?.amount !== undefined ? overrides.amount : (existingLog?.amount ?? null);
+      overrides?.amount !== undefined
+        ? overrides.amount
+        : (existingLog?.amount ?? null);
     const optimisticStatus =
       status === "in_progress" &&
       nextAmount !== null &&
@@ -366,7 +331,6 @@ export default function TodayPage() {
         : status;
     const willBeDone = optimisticStatus === "completed";
 
-    // 1. INSTANT 0ms Optimistic UI update (card, progress bar, Grid Fill tile, streak, XP, sound)
     const optimisticLog: ActivityLog = {
       id: existingLog?.id ?? `temp-${commitment.id}`,
       commitment_id: commitment.id,
@@ -386,7 +350,6 @@ export default function TodayPage() {
     } else {
       setTodayLogs((prev) => ({ ...prev, [commitment.id]: optimisticLog }));
     }
-    setEditingLogIds((prev) => ({ ...prev, [commitment.id]: false }));
 
     let optimisticPerfectTriggered = false;
     if (!isYesterdayTarget && prevTodaySummary && prevStreak) {
@@ -431,11 +394,19 @@ export default function TodayPage() {
       let nextStreakVal = prevStreak.current_streak;
       let nextTodayStatus = prevStreak.today_status;
 
-      if (nowPerfect && !wasPerfect && prevStreak.last_completed_date !== localDate) {
+      if (
+        nowPerfect &&
+        !wasPerfect &&
+        prevStreak.last_completed_date !== localDate
+      ) {
         nextStreakVal += 1;
         nextTodayStatus = "COMPLETED";
         optimisticPerfectTriggered = true;
-      } else if (!nowPerfect && wasPerfect && prevStreak.last_completed_date === localDate) {
+      } else if (
+        !nowPerfect &&
+        wasPerfect &&
+        prevStreak.last_completed_date === localDate
+      ) {
         nextStreakVal = Math.max(0, nextStreakVal - 1);
         nextTodayStatus = "PENDING";
       }
@@ -460,7 +431,7 @@ export default function TodayPage() {
         fireGridConfetti();
         setXpToast((prev) => ({
           id: (prev?.id ?? 0) + 1,
-          label: "+25 XP Perfect Day!",
+          label: "+25 XP Perfect Day",
         }));
       } else if (willBeDone && !wasDone) {
         playHabitPop();
@@ -471,7 +442,6 @@ export default function TodayPage() {
       }
     }
 
-    // 2. Sync with server (returns full authoritative Today state — NO second GET /api/today!)
     try {
       const res = await fetch("/api/activity-logs", {
         method: "POST",
@@ -502,7 +472,7 @@ export default function TodayPage() {
       };
 
       if (!res.ok) {
-        setFeedback(data.error || "Could not save activity log.");
+        setFeedback(data.error || "Could not save activity.");
         setTodayLogs(prevTodayLogs);
         setYesterdayLogs(prevYesterdayLogs);
         setTodaySummary(prevTodaySummary);
@@ -517,7 +487,6 @@ export default function TodayPage() {
         return;
       }
 
-      // Reconcile seamlessly with authoritative server state
       if (data.todayLogsByCommitment) setTodayLogs(data.todayLogsByCommitment);
       if (data.yesterdayLogsByCommitment)
         setYesterdayLogs(data.yesterdayLogsByCommitment);
@@ -541,7 +510,6 @@ export default function TodayPage() {
       if (typeof data.canUseMonthlyForgotOverride === "boolean")
         setCanForgotOverride(data.canUseMonthlyForgotOverride);
 
-      // Update client cache so switching tabs reflects the new log immediately
       const prevCache = getCached<TodayPayload>("today");
       if (prevCache && data.todaySummary && data.streak) {
         setCached("today", {
@@ -566,7 +534,7 @@ export default function TodayPage() {
           fireGridConfetti();
           setXpToast((prev) => ({
             id: (prev?.id ?? 0) + 1,
-            label: "+25 XP Perfect Day!",
+            label: "+25 XP Perfect Day",
           }));
         }
         setCelebration({
@@ -583,6 +551,21 @@ export default function TodayPage() {
       setStreak(prevStreak);
       setLast7Days(prevLast7Days);
     }
+  }
+
+  async function adjustAmount(commitment: EditableCommitment, delta: number) {
+    const existingLog = activeLogs[commitment.id];
+    const current = existingLog?.amount ?? 0;
+    const nextAmount = Math.max(0, Math.round((current + delta) * 100) / 100);
+    const lockedTarget =
+      activeSummary?.locked_targets?.[commitment.id] ??
+      commitment.daily_target ??
+      0;
+    const status =
+      lockedTarget > 0 && nextAmount >= lockedTarget
+        ? "completed"
+        : "in_progress";
+    await saveActivityLog(commitment, status, { amount: nextAmount });
   }
 
   async function rescheduleStrength(commitment: EditableCommitment) {
@@ -607,9 +590,7 @@ export default function TodayPage() {
       if (!res.ok) {
         setFeedback(data.error || "Could not reschedule workout.");
       } else {
-        setInfoNotice(
-          `Moved Strength Training to tomorrow (${data.rescheduledTo}). Weekly reschedule used.`
-        );
+        setInfoNotice(`Moved to ${data.rescheduledTo}.`);
         setAnalyticsRefreshKey((k) => k + 1);
         await loadToday(localDate, localHour);
       }
@@ -622,7 +603,6 @@ export default function TodayPage() {
     if (!localDate) return;
     setRecovering(true);
     setFeedback(null);
-    setInfoNotice(null);
     try {
       const res = await fetch("/api/streaks/recover", {
         method: "POST",
@@ -636,9 +616,7 @@ export default function TodayPage() {
       if (!res.ok) {
         setFeedback(data.error || "Could not recover streak.");
       } else {
-        setInfoNotice(
-          `Streak restored! ${data.recoveredDate} is honestly marked as RECOVERED in your Grid history.`
-        );
+        setInfoNotice(`Restored · ${data.recoveredDate} marked recovered.`);
         setAnalyticsRefreshKey((k) => k + 1);
         await loadToday(localDate, localHour);
       }
@@ -647,41 +625,19 @@ export default function TodayPage() {
     }
   }
 
-  async function adjustAmount(commitment: EditableCommitment, delta: number) {
-    const existingLog = activeLogs[commitment.id];
-    const current =
-      existingLog?.amount ?? Number(amountDrafts[commitment.id] || 0);
-    const nextAmount = Math.max(0, Math.round((current + delta) * 100) / 100);
-    setAmountDrafts((prev) => ({
-      ...prev,
-      [commitment.id]: String(nextAmount),
-    }));
-
-    const lockedTarget =
-      activeSummary?.locked_targets?.[commitment.id] ??
-      commitment.daily_target ??
-      0;
-    const status =
-      lockedTarget > 0 && nextAmount >= lockedTarget
-        ? "completed"
-        : "in_progress";
-    await saveActivityLog(commitment, status, { amount: nextAmount });
-  }
-
   async function shareCheckin(
     commitment: EditableCommitment,
     log: ActivityLog
   ) {
     let summary = `Completed ${commitment.title}.`;
     if (commitment.tracking_method === "duration" && log.duration_minutes) {
-      summary = `Completed ${commitment.title} (${log.duration_minutes} ${commitment.target_unit || "min"}).`;
+      summary = `${commitment.title} · ${log.duration_minutes} ${commitment.target_unit || "min"}`;
     } else if (
       (commitment.tracking_method === "quantity" ||
         commitment.tracking_method === "counter") &&
       log.amount !== null
     ) {
-      summary =
-        `Completed ${commitment.title} (${log.amount.toLocaleString()} ${commitment.target_unit || ""}).`.trim();
+      summary = `${commitment.title} · ${log.amount.toLocaleString()} ${commitment.target_unit || ""}`.trim();
     }
 
     const formData = new FormData();
@@ -698,8 +654,8 @@ export default function TodayPage() {
   async function sharePerfectDay() {
     if (!celebration) return;
     const caption = celebration.milestone
-      ? `Hit a ${celebration.milestone}-day streak on Grid! Completed all core commitments today.`
-      : `Perfect Day on Grid (${celebration.streakCount}-day streak). Completed all core commitments today.`;
+      ? `${celebration.milestone}-day streak on Grid.`
+      : `Perfect Day · ${celebration.streakCount}-day streak.`;
 
     const formData = new FormData();
     formData.append("kind", "checkin");
@@ -718,68 +674,25 @@ export default function TodayPage() {
     });
     if (res.ok) {
       setNudgeSentTo(name);
-    } else {
-      const data = (await res.json()) as { error?: string };
-      setFeedback(data.error || "Could not send check-in prompt.");
-    }
-  }
-
-  async function removeActivity(c: EditableCommitment) {
-    if (!localDate) return;
-    const force = c.pending_changes?.active === false;
-    const confirmed = window.confirm(
-      force
-        ? `Remove "${c.title}" immediately? If you have an active streak, removing an established Core habit resets it. Past analytics stay preserved.`
-        : `Remove "${c.title}" from Today? Past analytics stay preserved.`
-    );
-    if (!confirmed) return;
-
-    setRemovingId(c.id);
-    setFeedback(null);
-    setInfoNotice(null);
-    try {
-      const qs = `?date=${encodeURIComponent(localDate)}${force ? "&force=1" : ""}`;
-      const res = await fetch(`/api/commitments/${c.id}${qs}`, {
-        method: "DELETE",
-      });
-      const data = (await res.json()) as { error?: string; message?: string };
-      if (!res.ok) {
-        setFeedback(data.error || "Could not remove activity.");
-      } else {
-        if (data.message) setInfoNotice(data.message);
-        setAnalyticsRefreshKey((k) => k + 1);
-        await loadToday(localDate, localHour);
-      }
-    } finally {
-      setRemovingId(null);
     }
   }
 
   async function resetAllActivities() {
     if (!localDate) return;
     const confirmed = window.confirm(
-      "Reset and clear ALL active Core & Bonus activities? Your current streak will reset to 0, while past logs remain in Analytics."
+      "Clear all active habits and reset your current streak to 0? Past analytics logs stay saved."
     );
     if (!confirmed) return;
 
     setResettingAll(true);
-    setFeedback(null);
-    setInfoNotice(null);
     try {
       const res = await fetch("/api/commitments/reset", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ localDate }),
       });
-      const data = (await res.json()) as { error?: string; message?: string };
-      if (!res.ok) {
-        setFeedback(data.error || "Could not reset activities.");
-      } else {
+      if (res.ok) {
         setCelebration(null);
-        setInfoNotice(
-          data.message ||
-            "All activities cleared. Tap + Activity to start fresh."
-        );
         setAnalyticsRefreshKey((k) => k + 1);
         await loadToday(localDate, localHour);
       }
@@ -792,7 +705,7 @@ export default function TodayPage() {
     return (
       <div className="flex-1 flex items-center justify-center py-20 text-xs text-muted gap-2">
         <Loader2 className="w-4 h-4 animate-spin text-grid-blue" />
-        Loading today&apos;s checklist...
+        Loading...
       </div>
     );
   }
@@ -821,7 +734,7 @@ export default function TodayPage() {
   const isRestDay = activeSummary?.status === "REST_DAY";
   const isAtRisk = streak?.streak_state === "FROZEN_AT_RISK";
 
-  function renderActivityCard(c: EditableCommitment) {
+  function renderHabitRow(c: EditableCommitment) {
     const log = activeLogs[c.id];
     const isFutureStart = Boolean(
       c.effective_from_date && c.effective_from_date > activeDate
@@ -833,440 +746,226 @@ export default function TodayPage() {
     const isCompleted =
       log?.status === "completed" || log?.status === "recovered";
     const isRescheduled = log?.status === "rescheduled";
-    const isEditingThis = Boolean(editingLogIds[c.id]);
-    const isBusy = savingId === c.id;
     const method: TrackingMethod = c.tracking_method || "checkbox";
     const stepInc = c.step_increment || 1;
     const lockedTarget =
       activeSummary?.locked_targets?.[c.id] ?? c.daily_target ?? 0;
-    const currentAmount = log?.amount ?? Number(amountDrafts[c.id] || 0);
-    const amountPct =
-      lockedTarget > 0
+    const currentAmount = log?.amount ?? 0;
+    const isNumeric = method === "quantity" || method === "counter";
+    const fillPct = isCompleted
+      ? 100
+      : isNumeric && lockedTarget > 0
         ? Math.min(100, Math.round((currentAmount / lockedTarget) * 100))
         : 0;
     const isStrength = c.activity_type === "resistance_training";
 
-    return (
-      <motion.section
-        key={c.id}
-        layout
-        transition={GRID_SPRING}
-        className={`duo-card p-4 space-y-3 transition-colors ${
-          isCompleted ? "!border-grid-blue/50" : ""
-        }`}
-      >
-        <div className="flex items-start justify-between gap-2">
-          <div className="flex items-center gap-3">
-            <motion.div
-              key={isCompleted ? "done" : "todo"}
-              initial={{ scale: 0.82 }}
-              animate={{ scale: 1 }}
-              transition={GRID_SPRING}
-              className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 transition-colors ${
-                isCompleted
-                  ? "bg-grid-blue text-white"
-                  : c.tier === "CORE"
-                    ? "bg-grid-blue-soft text-grid-blue"
-                    : "bg-surface-muted text-foreground"
-              }`}
-            >
-              <ActivityIcon type={c.activity_type} />
-            </motion.div>
-            <div>
-              <h3 className="text-sm font-semibold leading-tight flex items-center gap-1.5">
-                <span>{c.title}</span>
-                <span className="font-mono text-[10px] font-medium text-muted">
-                  +{c.tier === "CORE" ? 10 : 5} XP
-                </span>
-              </h3>
-              <p className="text-[11px] text-muted mt-0.5">
-                {isFutureStart
-                  ? `Starts ${c.effective_from_date}`
-                  : isLockedForDay
-                    ? "Core · Locked today"
-                    : isScheduledToday
-                      ? c.tier === "BONUS"
-                        ? "Bonus · Optional"
-                        : "Scheduled today"
-                      : "Rest day"}
-                {method !== "checkbox" && lockedTarget > 0
-                  ? ` · Goal: ${lockedTarget.toLocaleString()} ${c.target_unit || ""}`
-                  : ""}
-              </p>
-            </div>
-          </div>
+    let subtitle = "";
+    if (isFutureStart) {
+      subtitle = `Starts ${c.effective_from_date}`;
+    } else if (isRescheduled) {
+      subtitle = "Moved to tomorrow";
+    } else if (isNumeric) {
+      subtitle = `${currentAmount.toLocaleString()} / ${lockedTarget > 0 ? lockedTarget.toLocaleString() : "—"} ${c.target_unit || ""}`.trim();
+    } else if (method === "duration" && lockedTarget > 0) {
+      subtitle = `${log?.duration_minutes ?? lockedTarget} ${c.target_unit || "min"}`;
+    } else if (!isScheduledToday) {
+      subtitle = "Rest day";
+    }
 
-          <div className="flex items-center gap-1.5">
-            <span
-              className={`text-[11px] font-medium px-2 py-0.5 rounded-full ${
-                isCompleted
-                  ? "bg-grid-blue-soft text-grid-blue"
-                  : isRescheduled
-                    ? "bg-warn-soft text-warn"
-                    : isLockedForDay
-                      ? "bg-surface-muted text-foreground"
-                      : "bg-surface-muted/60 text-muted"
+    function handleToggleCheck() {
+      if (isCompleted) {
+        void saveActivityLog(c, "in_progress", {
+          durationMinutes: null,
+          amount: isNumeric ? 0 : null,
+        });
+      } else {
+        void saveActivityLog(c, "completed", {
+          durationMinutes:
+            method === "duration" && lockedTarget > 0 ? lockedTarget : null,
+          amount: isNumeric
+            ? currentAmount >= lockedTarget
+              ? currentAmount
+              : lockedTarget || 1
+            : null,
+        });
+      }
+    }
+
+    return (
+      <div
+        key={c.id}
+        className="relative overflow-hidden transition-colors"
+      >
+        {/* Liquid cobalt progress fill behind numeric rows */}
+        {fillPct > 0 && (
+          <div
+            aria-hidden="true"
+            className={`pointer-events-none absolute inset-y-0 left-0 transition-all duration-400 ease-out ${
+              isCompleted
+                ? "bg-grid-blue/[0.08] dark:bg-grid-blue/[0.15]"
+                : "bg-grid-blue/[0.11] dark:bg-grid-blue/[0.18]"
+            }`}
+            style={{ width: `${fillPct}%` }}
+          />
+        )}
+
+        <div className="relative z-10 flex items-center gap-3.5 px-4 py-3.5">
+          {/* Tactile circular check button */}
+          <motion.button
+            type="button"
+            whileTap={{ scale: 0.88 }}
+            transition={GRID_SPRING}
+            aria-label={isCompleted ? `Undo ${c.title}` : `Complete ${c.title}`}
+            onClick={handleToggleCheck}
+            className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 border-2 transition-colors ${
+              isCompleted
+                ? "bg-grid-blue border-grid-blue text-white shadow-[0_3px_10px_rgba(37,99,235,0.3)]"
+                : "bg-background border-border text-muted hover:border-grid-blue/60"
+            }`}
+          >
+            {isCompleted ? (
+              <Check className="w-5 h-5" strokeWidth={2.75} />
+            ) : (
+              <ActivityIcon type={c.activity_type} className="w-4 h-4" />
+            )}
+          </motion.button>
+
+          {/* Clean tappable center — tap title to customize or remove */}
+          <button
+            type="button"
+            onClick={() => {
+              setEditingCommitment(c);
+              setModalOpen(true);
+            }}
+            className="flex-1 min-w-0 text-left"
+          >
+            <p
+              className={`text-[15px] font-semibold tracking-tight truncate ${
+                isCompleted ? "text-foreground/65 line-through" : "text-foreground"
               }`}
             >
-              {isCompleted
-                ? "Done"
-                : isRescheduled
-                  ? "Moved to tomorrow"
-                  : isLockedForDay
-                    ? "Due"
-                    : "Optional"}
-            </span>
-            <button
-              type="button"
-              aria-label={`Customize ${c.title}`}
-              onClick={() => {
-                setEditingCommitment(c);
-                setModalOpen(true);
-              }}
-              className="p-1.5 text-muted hover:text-foreground rounded-lg transition"
-            >
-              <Settings2 className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              disabled={removingId === c.id}
-              aria-label={`Remove ${c.title}`}
-              title={`Remove ${c.title}`}
-              onClick={() => void removeActivity(c)}
-              className="p-1.5 text-muted hover:text-red-600 disabled:opacity-40 rounded-lg transition"
-            >
-              {removingId === c.id ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
-              ) : (
-                <Trash2 className="w-4 h-4" />
+              {c.title}
+            </p>
+            <div className="flex items-center gap-2 mt-0.5">
+              {subtitle && (
+                <span className="font-mono text-[11px] text-muted truncate">
+                  {subtitle}
+                </span>
               )}
-            </button>
+              {c.pending_changes && (
+                <span className="font-mono text-[10px] text-muted bg-surface-muted px-1.5 py-0.5 rounded">
+                  T+1
+                </span>
+              )}
+            </div>
+          </button>
+
+          {/* Right action zone */}
+          <div className="flex items-center gap-1.5 shrink-0">
+            {isCompleted && log ? (
+              <button
+                type="button"
+                disabled={Boolean(sharedIds[c.id])}
+                onClick={() => void shareCheckin(c, log)}
+                aria-label={`Share ${c.title} check-in`}
+                className={`px-2.5 py-1.5 rounded-full text-[11px] font-semibold inline-flex items-center gap-1 transition ${
+                  sharedIds[c.id]
+                    ? "bg-grid-blue-soft text-grid-blue opacity-70"
+                    : "bg-surface border border-border text-foreground hover:border-grid-blue/40"
+                }`}
+              >
+                <Share2 className="w-3 h-3" />
+                {sharedIds[c.id] ? "Shared" : "Share"}
+              </button>
+            ) : isNumeric ? (
+              <>
+                {currentAmount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => void adjustAmount(c, -stepInc)}
+                    aria-label={`Subtract ${stepInc}`}
+                    className="w-8 h-8 rounded-full border border-border bg-surface text-muted hover:text-foreground flex items-center justify-center active:scale-90 transition"
+                  >
+                    <Minus className="w-3.5 h-3.5" />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => void adjustAmount(c, stepInc)}
+                  className="duo-btn-blue px-3 py-1.5 text-xs font-mono inline-flex items-center gap-0.5"
+                >
+                  <Plus className="w-3 h-3" strokeWidth={2.75} />
+                  {stepInc}
+                </button>
+              </>
+            ) : isStrength &&
+              isLockedForDay &&
+              !loggingYesterday &&
+              canRescheduleStrength ? (
+              <button
+                type="button"
+                disabled={savingId === c.id}
+                onClick={() => void rescheduleStrength(c)}
+                className="px-2.5 py-1.5 rounded-full border border-border bg-background text-[11px] font-medium text-muted hover:text-foreground inline-flex items-center gap-1"
+              >
+                <CalendarClock className="w-3 h-3" />
+                +1d
+              </button>
+            ) : null}
           </div>
         </div>
-
-        {/* Pending T+1 Lock Change Badge */}
-        {c.pending_changes && (
-          <div className="flex items-center gap-1.5 text-[11px] text-warn bg-warn-soft rounded-xl px-3 py-1.5">
-            <Lock className="w-3 h-3 shrink-0" />
-            <span>
-              T+1 Lock: {c.pending_changes.active === false ? "Removal" : "Edit"}{" "}
-              takes effect on {c.pending_changes.effective_date}
-            </span>
-          </div>
-        )}
-
-        {isCompleted && !isEditingThis ? (
-          <motion.div
-            initial={{ opacity: 0, scale: 0.96, y: 4 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            transition={GRID_SPRING}
-            className="rounded-xl bg-grid-blue-soft/60 border border-grid-blue/25 p-3 space-y-2"
-          >
-            <div className="flex items-center justify-between">
-              <p className="text-xs font-medium text-grid-blue inline-flex items-center gap-1.5">
-                <CheckCircle2 className="w-4 h-4" />
-                Completed
-                {method === "duration" && log?.duration_minutes
-                  ? ` · ${log.duration_minutes} ${c.target_unit || "min"}`
-                  : (method === "quantity" || method === "counter") &&
-                      log?.amount !== null &&
-                      log?.amount !== undefined
-                    ? ` · ${log.amount.toLocaleString()} ${c.target_unit || ""}`
-                    : ""}
-              </p>
-              <div className="flex items-center gap-3">
-                <button
-                  type="button"
-                  onClick={() =>
-                    setEditingLogIds((prev) => ({ ...prev, [c.id]: true }))
-                  }
-                  className="text-[11px] text-grid-blue underline underline-offset-2"
-                >
-                  Edit
-                </button>
-                <button
-                  type="button"
-                  disabled={isBusy}
-                  onClick={() => {
-                    setAmountDrafts((prev) => ({ ...prev, [c.id]: "0" }));
-                    void saveActivityLog(c, "in_progress", {
-                      durationMinutes: null,
-                      amount:
-                        method === "quantity" || method === "counter"
-                          ? 0
-                          : null,
-                    });
-                  }}
-                  className="text-[11px] text-muted hover:text-foreground underline underline-offset-2 disabled:opacity-40"
-                >
-                  Undo
-                </button>
-              </div>
-            </div>
-
-            <button
-              type="button"
-              disabled={Boolean(sharedIds[c.id])}
-              onClick={() => void shareCheckin(c, log)}
-              className="w-full py-1.5 rounded-lg bg-surface border border-grid-blue/25 text-grid-blue text-xs font-medium inline-flex items-center justify-center gap-1.5 disabled:opacity-60"
-            >
-              <Share2 className="w-3.5 h-3.5" />
-              {sharedIds[c.id]
-                ? "Shared to your Grid"
-                : "Share check-in to your Grid?"}
-            </button>
-          </motion.div>
-        ) : method === "quantity" || method === "counter" ? (
-          <div className="space-y-2.5">
-            <div className="flex items-baseline justify-between">
-              <span className="font-mono text-base font-semibold">
-                {currentAmount.toLocaleString()}
-                <span className="text-xs font-normal text-muted ml-1">
-                  / {lockedTarget > 0 ? lockedTarget.toLocaleString() : "—"}{" "}
-                  {c.target_unit || ""}
-                </span>
-              </span>
-              {lockedTarget > 0 && (
-                <span className="font-mono text-xs text-grid-blue">
-                  {amountPct}%
-                </span>
-              )}
-            </div>
-
-            {lockedTarget > 0 && (
-              <div className="duo-bar-track !h-2.5">
-                <div
-                  className="duo-bar-fill"
-                  style={{ width: `${amountPct}%` }}
-                />
-              </div>
-            )}
-
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                disabled={isBusy || currentAmount <= 0}
-                onClick={() => void adjustAmount(c, -stepInc)}
-                className="duo-btn-outline px-3 py-2 text-xs font-mono inline-flex items-center gap-1 disabled:opacity-40"
-              >
-                <Minus className="w-3 h-3" />
-                {stepInc}
-              </button>
-              <button
-                type="button"
-                disabled={isBusy}
-                onClick={() => void adjustAmount(c, stepInc)}
-                className="duo-btn-blue flex-1 py-2 text-xs font-mono inline-flex items-center justify-center gap-1 disabled:opacity-50"
-              >
-                {isBusy ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                ) : (
-                  <Plus className="w-3.5 h-3.5" strokeWidth={2.5} />
-                )}
-                {stepInc} {c.target_unit || ""}
-              </button>
-              <input
-                type="number"
-                min={0}
-                step="any"
-                value={amountDrafts[c.id] ?? "0"}
-                onChange={(e) =>
-                  setAmountDrafts((prev) => ({
-                    ...prev,
-                    [c.id]: e.target.value,
-                  }))
-                }
-                onBlur={() => {
-                  const parsed = Number.parseFloat(amountDrafts[c.id] ?? "0");
-                  if (Number.isFinite(parsed) && parsed !== currentAmount) {
-                    const nextStatus =
-                      lockedTarget > 0 && parsed >= lockedTarget
-                        ? "completed"
-                        : "in_progress";
-                    void saveActivityLog(c, nextStatus, {
-                      amount: Math.max(0, parsed),
-                    });
-                  }
-                }}
-                aria-label={`Set ${c.title} value`}
-                className="w-20 text-right font-mono text-xs bg-surface-muted border border-border rounded-xl px-2.5 py-2"
-              />
-            </div>
-
-            <div className="flex items-center justify-between pt-0.5 text-[11px]">
-              <button
-                type="button"
-                disabled={isBusy}
-                onClick={() =>
-                  void saveActivityLog(c, "completed", {
-                    amount:
-                      currentAmount >= lockedTarget
-                        ? currentAmount
-                        : lockedTarget || 1,
-                  })
-                }
-                className="text-grid-blue font-medium hover:underline"
-              >
-                Complete goal ({lockedTarget || 1} {c.target_unit || ""})
-              </button>
-            </div>
-          </div>
-        ) : method === "duration" ? (
-          <div className="space-y-2.5">
-            <div className="flex items-center justify-between bg-surface-muted rounded-xl px-3 py-2">
-              <label htmlFor={`dur-${c.id}`} className="text-xs text-muted">
-                Logged ({c.target_unit || "min"})
-              </label>
-              <input
-                id={`dur-${c.id}`}
-                type="number"
-                min={1}
-                max={600}
-                value={durationDrafts[c.id] ?? ""}
-                onChange={(e) =>
-                  setDurationDrafts((prev) => ({
-                    ...prev,
-                    [c.id]: e.target.value,
-                  }))
-                }
-                className="w-20 text-right font-mono text-sm bg-surface border border-border rounded-lg px-2 py-1"
-              />
-            </div>
-
-            <div className="flex gap-2">
-              <button
-                type="button"
-                disabled={isBusy}
-                onClick={() => {
-                  const parsed = Number.parseInt(
-                    durationDrafts[c.id] ?? "",
-                    10
-                  );
-                  void saveActivityLog(c, "completed", {
-                    durationMinutes: Number.isFinite(parsed)
-                      ? parsed
-                      : lockedTarget || null,
-                  });
-                }}
-                className="duo-btn-blue flex-1 py-2.5 text-xs uppercase tracking-wide inline-flex items-center justify-center gap-1.5 disabled:opacity-50"
-              >
-                {isBusy && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                Log done
-              </button>
-              {isStrength && isLockedForDay && !loggingYesterday && (
-                <button
-                  type="button"
-                  disabled={isBusy || !canRescheduleStrength}
-                  onClick={() => void rescheduleStrength(c)}
-                  className="duo-btn-outline px-3 py-2 text-xs inline-flex items-center justify-center gap-1 disabled:opacity-40"
-                >
-                  <CalendarClock className="w-3.5 h-3.5" />
-                  {canRescheduleStrength ? "Move +1d" : "Used 1/wk"}
-                </button>
-              )}
-            </div>
-          </div>
-        ) : (
-          <div className="flex gap-2">
-            <button
-              type="button"
-              disabled={isBusy}
-              onClick={() => void saveActivityLog(c, "completed")}
-              className="duo-btn-blue flex-1 py-2.5 text-xs uppercase tracking-wide inline-flex items-center justify-center gap-1.5 disabled:opacity-50"
-            >
-              {isBusy ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              ) : (
-                <Check className="w-4 h-4" strokeWidth={2.75} />
-              )}
-              Mark done
-            </button>
-            {isStrength && isLockedForDay && !loggingYesterday && (
-              <button
-                type="button"
-                disabled={isBusy || !canRescheduleStrength}
-                onClick={() => void rescheduleStrength(c)}
-                className="duo-btn-outline px-3 py-2 text-xs inline-flex items-center justify-center gap-1 disabled:opacity-40"
-              >
-                <CalendarClock className="w-3.5 h-3.5" />
-                {canRescheduleStrength ? "Move +1d (1/wk)" : "1/wk used"}
-              </button>
-            )}
-          </div>
-        )}
-      </motion.section>
+      </div>
     );
   }
 
   return (
     <div className="flex flex-col">
-      <header className="sticky top-0 z-30 bg-background/90 backdrop-blur-md border-b border-border px-5 pt-safe pb-3 space-y-3">
-        <div className="flex items-center justify-between gap-3">
-          <div>
-            <p className="text-xs font-mono uppercase tracking-wider text-muted">
-              {todayLabel}
-            </p>
-            <h1 className="text-lg font-semibold tracking-tight">Today</h1>
-          </div>
-
+      {/* Crisp Minimal Header */}
+      <header className="sticky top-0 z-30 bg-background/85 backdrop-blur-xl border-b border-border/70 px-5 pt-safe pb-3 space-y-3">
+        <div className="flex items-center justify-between">
+          <h1 className="text-xl font-bold tracking-[-0.03em]">Today</h1>
           <button
             type="button"
             onClick={() => {
               setEditingCommitment(null);
               setModalOpen(true);
             }}
-            className="duo-btn-dark inline-flex items-center gap-1.5 text-xs px-3.5 py-2"
+            className="duo-btn-dark inline-flex items-center gap-1 text-xs px-3.5 py-1.5"
           >
-            <Plus className="w-3.5 h-3.5" strokeWidth={2.5} />
-            Activity
+            <Plus className="w-3.5 h-3.5" strokeWidth={2.75} />
+            Add
           </button>
         </div>
 
-        {/* Daily vs Personal Analytics switcher (Spring sliding pill) */}
-        <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-surface-muted border border-border">
-          <button
-            type="button"
-            onClick={() => setTab("daily")}
-            className={`relative py-1.5 rounded-lg text-xs font-semibold transition-colors ${
-              tab === "daily"
-                ? "text-foreground"
-                : "text-muted hover:text-foreground"
-            }`}
-          >
-            {tab === "daily" && (
-              <motion.span
-                layoutId="today-tab-pill"
-                transition={GRID_SPRING}
-                className="absolute inset-0 rounded-lg bg-surface border border-border shadow-xs"
-              />
-            )}
-            <span className="relative z-10">Daily Counter</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setTab("analytics")}
-            className={`relative py-1.5 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors ${
-              tab === "analytics"
-                ? "text-foreground"
-                : "text-muted hover:text-foreground"
-            }`}
-          >
-            {tab === "analytics" && (
-              <motion.span
-                layoutId="today-tab-pill"
-                transition={GRID_SPRING}
-                className="absolute inset-0 rounded-lg bg-surface border border-border shadow-xs"
-              />
-            )}
-            <span className="relative z-10 inline-flex items-center gap-1.5">
-              <BarChart3 className="w-3.5 h-3.5" />
-              Analytics
-            </span>
-          </button>
+        {/* Sleek Segmented Control */}
+        <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-surface-muted">
+          {(["daily", "analytics"] as const).map((mode) => (
+            <button
+              key={mode}
+              type="button"
+              onClick={() => setTab(mode)}
+              className={`relative py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                tab === mode
+                  ? "text-foreground"
+                  : "text-muted hover:text-foreground"
+              }`}
+            >
+              {tab === mode && (
+                <motion.span
+                  layoutId="today-tab-pill"
+                  transition={GRID_SPRING}
+                  className="absolute inset-0 rounded-lg bg-surface shadow-xs"
+                />
+              )}
+              <span className="relative z-10">
+                {mode === "daily" ? "Checklist" : "Analytics"}
+              </span>
+            </button>
+          ))}
         </div>
       </header>
 
-      <div className="px-4 py-4 space-y-4">
+      <div className="px-4 py-4 space-y-5">
         {feedback && (
           <p className="text-xs text-red-700 bg-red-50 border border-red-200 dark:bg-red-950/40 dark:border-red-900/60 dark:text-red-300 rounded-xl p-3">
             {feedback}
@@ -1274,13 +973,12 @@ export default function TodayPage() {
         )}
 
         {infoNotice && (
-          <div className="flex items-start justify-between gap-2 text-xs text-grid-blue bg-grid-blue-soft border border-grid-blue/30 rounded-xl p-3">
+          <div className="flex items-center justify-between gap-2 text-xs text-grid-blue bg-grid-blue-soft rounded-xl px-3.5 py-2.5 font-medium">
             <span>{infoNotice}</span>
             <button
               type="button"
               onClick={() => setInfoNotice(null)}
               aria-label="Dismiss"
-              className="shrink-0"
             >
               <X className="w-3.5 h-3.5" />
             </button>
@@ -1294,248 +992,130 @@ export default function TodayPage() {
           />
         ) : (
           <>
-            {/* Instant Perfect Day / Milestone Social Prompt (Spec §4.4) */}
-            {celebration && (
-              <section className="bg-grid-blue text-white rounded-2xl p-4 space-y-3 shadow-md">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="space-y-0.5">
-                    <p className="text-xs font-mono uppercase tracking-wider text-white/80">
-                      {celebration.milestone
-                        ? `${celebration.milestone}-Day Milestone`
-                        : "Perfect Day · +25 XP Bonus"}
-                    </p>
-                    <h2 className="text-base font-semibold">
-                      {celebration.streakCount}-day streak locked in!
-                    </h2>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setCelebration(null)}
-                    aria-label="Dismiss celebration"
-                    className="p-1 rounded-lg hover:bg-white/15"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
-                </div>
-
-                <button
-                  type="button"
-                  disabled={celebration.shared}
-                  onClick={() => void sharePerfectDay()}
-                  className="w-full py-2 rounded-xl bg-white text-grid-blue text-xs font-semibold inline-flex items-center justify-center gap-1.5 disabled:opacity-75"
-                >
-                  <Share2 className="w-3.5 h-3.5" />
-                  {celebration.shared
-                    ? "Shared to your Grid!"
-                    : "Share check-in to your Grid?"}
-                </button>
-              </section>
-            )}
-
-            {/* 2-Hour Late-Night Grace Window Banner (00:00 - 02:00 Local Time) */}
-            {graceOpen && (
-              <section className="bg-warn-soft border border-warn/30 rounded-2xl p-3.5 flex items-center justify-between gap-3">
-                <div className="flex items-start gap-2.5 text-xs text-warn">
-                  <Clock className="w-4 h-4 shrink-0 mt-0.5" />
-                  <div>
-                    <p className="font-semibold">
-                      Late-night grace window (until 2:00 AM)
-                    </p>
-                    <p className="opacity-90">
-                      Forgot to log before midnight? Finish {yesterdayDate}{" "}
-                      before rollover locks.
-                    </p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setLoggingYesterday((v) => !v)}
-                  className="shrink-0 text-[11px] font-semibold bg-surface border border-warn/30 text-warn px-2.5 py-1.5 rounded-lg"
-                >
-                  {loggingYesterday ? "Switch to Today" : "Log Yesterday"}
-                </button>
-              </section>
-            )}
-
-            {/* 24-Hour Frozen Streak Recovery Card (Spec §4.3) */}
-            {isAtRisk && streak?.at_risk_date && (
-              <section className="bg-surface border-2 border-warn/50 rounded-2xl p-4 space-y-3">
-                <div className="flex items-start gap-2.5">
-                  <AlertTriangle className="w-5 h-5 text-warn shrink-0 mt-0.5" />
-                  <div>
-                    <h2 className="text-sm font-semibold text-foreground">
-                      {streak.current_streak}-day streak frozen (24h window)
-                    </h2>
-                    <p className="text-xs text-muted leading-relaxed mt-0.5">
-                      You missed {streak.at_risk_date}. Recover it within 24
-                      hours to protect your streak—your Grid history will
-                      honestly show a{" "}
-                      <strong className="text-foreground">RECOVERED</strong>{" "}
-                      badge.
-                    </p>
-                  </div>
-                </div>
-
-                <div className="flex flex-col gap-2">
-                  {canForgotOverride && (
-                    <button
-                      type="button"
-                      disabled={recovering}
-                      onClick={() => void applyRecovery("forgot_override")}
-                      className="w-full py-2.5 rounded-xl bg-grid-blue text-white text-xs font-medium inline-flex items-center justify-center gap-1.5 disabled:opacity-50"
-                    >
-                      <ShieldCheck className="w-4 h-4" />
-                      Use monthly &quot;Forgot to log&quot; override (Free ·
-                      1/mo)
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    disabled={recovering}
-                    onClick={() => void applyRecovery("recovery")}
-                    className="duo-btn-outline w-full py-2.5 text-xs inline-flex items-center justify-center gap-1.5 disabled:opacity-50"
-                  >
-                    <ShieldCheck className="w-4 h-4 text-grid-blue" />
-                    Apply Streak Recovery (Free)
-                  </button>
-                </div>
-              </section>
-            )}
-
-            {/* The "Grid Fill" Daily Counter Card */}
-            <section className="duo-card p-4 space-y-3.5">
-              <div className="flex items-center justify-between gap-3">
-                <div className="flex items-center gap-3.5">
-                {/* Proportional Grid Fill Tile (snaps to solid Grid Blue at 100%) */}
-                  <motion.div
-                    key={isPerfectDay ? "perfect" : `fill-${completedN}`}
-                    initial={{ scale: 0.9 }}
-                    animate={{ scale: 1 }}
-                    transition={GRID_SPRING}
-                    className={`w-14 h-14 rounded-2xl border-2 p-1.5 flex flex-col justify-end overflow-hidden transition-colors ${
-                      isPerfectDay
-                        ? "bg-grid-blue border-grid-blue shadow-[0_0_20px_rgba(37,99,235,0.38)]"
-                        : isRestDay
-                          ? "bg-transparent border-dashed border-border items-center justify-center"
-                          : "bg-surface-muted border-border"
-                    }`}
-                  >
-                    {isPerfectDay ? (
-                      <div className="w-full h-full flex items-center justify-center text-white">
-                        <Check className="w-7 h-7" strokeWidth={2.75} />
-                      </div>
-                    ) : isRestDay ? (
-                      <span className="text-[10px] font-mono text-muted">
-                        REST
-                      </span>
-                    ) : (
-                      <div className="w-full h-full flex flex-col-reverse gap-1">
-                        {Array.from({ length: Math.max(1, requiredN) }).map(
-                          (_, idx) => (
-                            <div
-                              key={idx}
-                              className={`flex-1 rounded-sm transition-all duration-300 ${
-                                idx < completedN
-                                  ? "bg-grid-blue"
-                                  : "bg-border/60"
-                              }`}
-                            />
-                          )
-                        )}
-                      </div>
-                    )}
-                  </motion.div>
-
-                  <div>
-                    <p className="text-[11px] font-medium uppercase tracking-wider text-muted">
-                      {loggingYesterday
-                        ? `Grace Window · ${yesterdayDate}`
-                        : isRestDay
-                          ? "Scheduled Rest Day"
-                          : "Daily Grid Counter"}
-                    </p>
-                    <p className="text-xl font-semibold font-mono mt-0.5">
-                      {isRestDay ? (
-                        "Rest Day"
-                      ) : (
-                        <>
-                          {completedN} / {requiredN}
-                          <span className="text-xs font-sans font-normal text-muted ml-1.5">
-                            core ({completionPct}%)
-                          </span>
-                        </>
-                      )}
-                    </p>
-                    <p className="text-[11px] text-grid-blue font-mono mt-0.5 inline-flex items-center gap-1">
-                      <Sparkles className="w-3 h-3" />+
-                      {activeSummary?.xp_earned ?? 0} XP today ·{" "}
-                      {(streak?.total_xp ?? 0).toLocaleString()} total
-                    </p>
-                  </div>
-                </div>
-
-                {/* Streak Pill with Odometer Counter */}
-                <div
-                  className={`flex flex-col items-end gap-0.5 rounded-2xl border-2 border-b-4 px-3 py-2 ${
-                    isAtRisk
-                      ? "bg-warn-soft border-warn/40 text-warn"
-                      : isPerfectDay
-                        ? "bg-grid-blue border-[#1d4ed8] text-white"
-                        : "bg-grid-blue-soft border-grid-blue/30 text-grid-blue"
-                  }`}
-                >
-                  <span className="inline-flex items-center gap-1 font-mono text-base font-bold leading-none">
-                    <Flame className="w-4 h-4" />
-                    <OdometerNumber value={streak?.current_streak ?? 0} />
-                  </span>
-                  <span className="text-[10px] font-semibold">
-                    {isAtRisk ? "At risk" : "day streak"}
-                  </span>
-                </div>
+            {/* Obsidian Performance Club Hero Card */}
+            <section
+              className={`rounded-3xl p-5 text-white border transition-all duration-500 shadow-[0_14px_34px_rgba(11,13,17,0.22)] space-y-5 ${
+                isPerfectDay
+                  ? "bg-gradient-to-br from-[#1d4ed8] via-[#2563eb] to-[#1e40af] border-white/20 bg-dot-grid-dark"
+                  : "bg-obsidian border-white/10 bg-dot-grid-dark"
+              }`}
+            >
+              {/* Top Telemetry Meta */}
+              <div className="flex items-center justify-between">
+                <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.16em] text-white/60">
+                  {loggingYesterday
+                    ? `GRACE · ${yesterdayDate}`
+                    : isRestDay
+                      ? `${todayLabel} · REST`
+                      : todayLabel}
+                </span>
+                <span className="font-mono text-[11px] font-semibold text-white/85 bg-white/10 px-2.5 py-0.5 rounded-full">
+                  +{activeSummary?.xp_earned ?? 0} XP
+                </span>
               </div>
 
-              {/* Glossy Duolingo-style Daily Progress Bar */}
+              {/* Giant Streak Number + Live Grid Tile */}
+              <div className="flex items-end justify-between gap-4">
+                <div>
+                  <div className="flex items-baseline gap-2">
+                    <span className="text-[54px] font-bold font-mono tracking-[-0.05em] leading-none">
+                      <OdometerNumber value={streak?.current_streak ?? 0} />
+                    </span>
+                    <span className="text-xs font-semibold uppercase tracking-[0.14em] text-white/65">
+                      {isAtRisk ? "AT RISK" : "DAY STREAK"}
+                    </span>
+                  </div>
+                  <p className="text-xs text-white/60 font-mono mt-2">
+                    {isRestDay
+                      ? "Rest day · Streak safe"
+                      : `${completedN} of ${requiredN} core · ${completionPct}%`}
+                  </p>
+                </div>
+
+                {/* Live Proportional Grid Tile */}
+                <motion.div
+                  key={isPerfectDay ? "perfect" : `fill-${completedN}`}
+                  initial={{ scale: 0.9 }}
+                  animate={{ scale: 1 }}
+                  transition={GRID_SPRING}
+                  className={`w-16 h-16 rounded-2xl border p-1.5 flex flex-col justify-end overflow-hidden shrink-0 ${
+                    isPerfectDay
+                      ? "bg-white text-grid-blue border-white shadow-[0_0_24px_rgba(255,255,255,0.4)]"
+                      : isRestDay
+                        ? "bg-white/5 border-dashed border-white/25 items-center justify-center"
+                        : "bg-white/8 border-white/15"
+                  }`}
+                >
+                  {isPerfectDay ? (
+                    <div className="w-full h-full flex items-center justify-center">
+                      <Check className="w-8 h-8" strokeWidth={3} />
+                    </div>
+                  ) : isRestDay ? (
+                    <span className="text-[10px] font-mono text-white/60">
+                      REST
+                    </span>
+                  ) : (
+                    <div className="w-full h-full flex flex-col-reverse gap-1">
+                      {Array.from({ length: Math.max(1, requiredN) }).map(
+                        (_, idx) => (
+                          <div
+                            key={idx}
+                            className={`flex-1 rounded-sm transition-all duration-300 ${
+                              idx < completedN
+                                ? "bg-[#3b82f6] shadow-[0_0_8px_rgba(59,130,246,0.6)]"
+                                : "bg-white/12"
+                            }`}
+                          />
+                        )
+                      )}
+                    </div>
+                  )}
+                </motion.div>
+              </div>
+
+              {/* Sleek Telemetry Progress Track */}
               {!isRestDay && (
-                <div className="duo-bar-track">
+                <div className="club-bar-track">
                   <div
-                    className="duo-bar-fill"
-                    style={{ width: `${completionPct}%` }}
+                    className="club-bar-fill"
+                    style={{
+                      width: `${completionPct}%`,
+                      background: isPerfectDay ? "#ffffff" : "#3b82f6",
+                    }}
                   />
                 </div>
               )}
 
-              {/* 7-Day Honest History Strip */}
+              {/* 7-Day Honest Strip */}
               {last7Days.length > 0 && (
-                <div className="grid grid-cols-7 gap-1.5 pt-1 border-t border-border/60">
+                <div className="grid grid-cols-7 gap-1.5 pt-1">
                   {last7Days.map((day) => {
                     const isToday = day.date === localDate;
-                    const tileClass =
-                      day.status === "COMPLETED" || day.status === "RECOVERED"
-                        ? "bg-grid-blue text-white border-grid-blue"
-                        : day.status === "PARTIAL"
-                          ? "bg-muted/25 text-foreground border-muted/40"
-                          : day.status === "REST_DAY"
-                            ? "bg-transparent text-muted border-dashed border-border"
-                            : isToday
-                              ? "bg-surface-muted text-foreground border-foreground/40"
-                              : "bg-surface-muted/60 text-muted border-border/70";
+                    const done =
+                      day.status === "COMPLETED" || day.status === "RECOVERED";
                     return (
                       <div
                         key={day.date}
-                        className={`flex flex-col items-center py-1.5 rounded-xl border text-[11px] font-mono ${tileClass}`}
+                        className={`flex flex-col items-center py-1.5 rounded-xl text-[10px] font-mono transition ${
+                          done
+                            ? isPerfectDay
+                              ? "bg-white/25 text-white font-bold"
+                              : "bg-grid-blue text-white font-bold"
+                            : isToday
+                              ? "bg-white/15 text-white ring-1 ring-white/30"
+                              : "bg-white/5 text-white/45"
+                        }`}
                       >
                         <span>{DAY_LABELS[day.dow]}</span>
-                        <span className="mt-0.5 h-3.5 flex items-center">
+                        <span className="mt-1 h-3 flex items-center">
                           {day.status === "COMPLETED" ? (
-                            <Check className="w-3 h-3" />
+                            <Check className="w-3 h-3" strokeWidth={2.75} />
                           ) : day.status === "RECOVERED" ? (
                             <ShieldCheck className="w-3 h-3" />
                           ) : day.status === "PARTIAL" ? (
-                            `${day.completedCoreCount}/${day.requiredCoreCount}`
-                          ) : day.status === "REST_DAY" ? (
-                            "•"
+                            <span className="w-1.5 h-1.5 rounded-full bg-[#60a5fa]" />
                           ) : (
-                            "·"
+                            <span className="w-1 h-1 rounded-full bg-white/25" />
                           )}
                         </span>
                       </div>
@@ -1545,102 +1125,149 @@ export default function TodayPage() {
               )}
             </section>
 
-            {/* Guided Commitment Prompt when fewer than 2 CORE activities enabled */}
-            {coreCommitments.length < 2 && (
-              <div className="rounded-2xl border border-dashed border-grid-blue/40 bg-grid-blue-soft/30 p-3.5 flex items-center justify-between gap-3">
-                <p className="text-xs text-muted leading-relaxed">
-                  <strong className="text-foreground">Guided setup:</strong>{" "}
-                  Enable at least 2 Core templates (e.g. Strength + Steps or
-                  Water) to build your full daily routine.
-                </p>
+            {/* Instant Celebration Share Prompt */}
+            <AnimatePresence>
+              {celebration && (
+                <motion.section
+                  initial={{ opacity: 0, y: -8, scale: 0.97 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={{ opacity: 0, y: -8, scale: 0.97 }}
+                  transition={GRID_SPRING}
+                  className="club-panel p-4 flex items-center justify-between gap-3"
+                >
+                  <div>
+                    <p className="text-sm font-bold text-foreground">
+                      {celebration.milestone
+                        ? `${celebration.milestone}-day milestone`
+                        : "Perfect day locked"}
+                    </p>
+                    <p className="text-xs text-muted">
+                      Share your check-in with your circle?
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      disabled={celebration.shared}
+                      onClick={() => void sharePerfectDay()}
+                      className="duo-btn-blue px-3.5 py-2 text-xs"
+                    >
+                      {celebration.shared ? "Shared" : "Share"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setCelebration(null)}
+                      aria-label="Dismiss"
+                      className="p-1.5 text-muted hover:text-foreground"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                </motion.section>
+              )}
+            </AnimatePresence>
+
+            {/* 2-Hour Late-Night Grace Window (only visible 00:00–02:00) */}
+            {graceOpen && (
+              <section className="club-panel p-3.5 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5 text-xs">
+                  <Clock className="w-4 h-4 text-grid-blue shrink-0" />
+                  <span className="font-medium">
+                    Grace window open for {yesterdayDate} until 2 AM
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setLoggingYesterday((v) => !v)}
+                  className="shrink-0 text-xs font-semibold text-grid-blue"
+                >
+                  {loggingYesterday ? "Today" : "Log yesterday"}
+                </button>
+              </section>
+            )}
+
+            {/* 24-Hour Recovery Card (only visible when streak is frozen at risk) */}
+            {isAtRisk && streak?.at_risk_date && (
+              <section className="club-panel p-4 border-foreground/30 space-y-3">
+                <div className="flex items-center gap-2.5">
+                  <AlertTriangle className="w-4 h-4 text-grid-blue shrink-0" />
+                  <p className="text-sm font-semibold">
+                    {streak.current_streak}-day streak frozen (24h window)
+                  </p>
+                </div>
+                <div className="flex flex-col gap-2">
+                  {canForgotOverride && (
+                    <button
+                      type="button"
+                      disabled={recovering}
+                      onClick={() => void applyRecovery("forgot_override")}
+                      className="duo-btn-blue w-full py-2.5 text-xs"
+                    >
+                      Restore with monthly grace pass (1/mo)
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    disabled={recovering}
+                    onClick={() => void applyRecovery("recovery")}
+                    className="duo-btn-outline w-full py-2.5 text-xs"
+                  >
+                    Apply Streak Recovery
+                  </button>
+                </div>
+              </section>
+            )}
+
+            {/* CORE Habits List */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between px-1">
+                <h2 className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted">
+                  Core
+                </h2>
+                <span className="font-mono text-[11px] text-muted">
+                  Tap row to edit
+                </span>
+              </div>
+
+              {coreCommitments.length === 0 ? (
                 <button
                   type="button"
                   onClick={() => {
                     setEditingCommitment(null);
                     setModalOpen(true);
                   }}
-                  className="shrink-0 rounded-full bg-grid-blue text-white text-[11px] font-medium px-3 py-1.5"
+                  className="w-full club-panel border-dashed p-6 text-center space-y-1 hover:border-grid-blue/50 transition"
                 >
-                  + Add
+                  <p className="text-sm font-semibold">Add Core habits</p>
+                  <p className="text-xs text-muted">
+                    Strength, Steps, Sunlight, Water, Meditation, or Custom
+                  </p>
                 </button>
-              </div>
-            )}
-
-            {/* CORE Activities (Streak-Bearing) */}
-            <div className="space-y-3">
-              <div className="flex items-center justify-between px-1">
-                <h2 className="text-xs font-semibold uppercase tracking-wider text-muted">
-                  Core commitments ({coreCommitments.length})
-                </h2>
-                <span className="text-[11px] text-muted">
-                  Streak-bearing · +10 XP
-                </span>
-              </div>
-              {coreCommitments.length === 0 ? (
-                <div className="bg-surface border border-border rounded-2xl p-5 text-center text-xs text-muted">
-                  No Core activities enabled yet. Tap <strong>+ Activity</strong>{" "}
-                  above to start your Daily Counter.
-                </div>
               ) : (
-                coreCommitments.map(renderActivityCard)
+                <div className="club-panel divide-y divide-border overflow-hidden">
+                  {coreCommitments.map(renderHabitRow)}
+                </div>
               )}
             </div>
 
-            {/* BONUS Activities (Optional XP) */}
+            {/* BONUS Habits List */}
             {bonusCommitments.length > 0 && (
-              <div className="space-y-3">
-                <div className="flex items-center justify-between px-1">
-                  <h2 className="text-xs font-semibold uppercase tracking-wider text-muted">
-                    Bonus habits ({bonusCommitments.length})
-                  </h2>
-                  <span className="text-[11px] text-muted">
-                    Optional · +5 XP
-                  </span>
-                </div>
-                {bonusCommitments.map(renderActivityCard)}
-              </div>
-            )}
-
-            {/* Reset & Clear All Activities */}
-            {commitments.length > 0 && (
-              <div className="pt-1">
-                <button
-                  type="button"
-                  disabled={resettingAll}
-                  onClick={() => void resetAllActivities()}
-                  className="w-full py-2.5 px-3 rounded-2xl border border-red-200 bg-red-50/50 text-red-700 dark:border-red-900/60 dark:bg-red-950/30 dark:text-red-300 text-xs font-medium inline-flex items-center justify-center gap-2 hover:bg-red-50 dark:hover:bg-red-950/50 disabled:opacity-50 transition"
-                >
-                  {resettingAll ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  ) : (
-                    <RotateCcw className="w-3.5 h-3.5" />
-                  )}
-                  Reset &amp; clear all activities
-                </button>
-              </div>
-            )}
-
-            {/* Opt-in Friend Support Card */}
-            <section className="bg-surface border border-border rounded-2xl p-4 space-y-3">
-              <div className="flex items-center gap-2">
-                <BellRing className="w-4 h-4 text-muted" />
-                <h2 className="text-sm font-semibold">
-                  Ask a friend to check in
+              <div className="space-y-2">
+                <h2 className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted px-1">
+                  Bonus
                 </h2>
+                <div className="club-panel divide-y divide-border overflow-hidden">
+                  {bonusCommitments.map(renderHabitRow)}
+                </div>
               </div>
-              <p className="text-xs text-muted leading-relaxed">
-                Raw logs and streaks stay private. Only friends you explicitly
-                opt in on the Circle tab can receive a check-in prompt.
-              </p>
+            )}
 
-              {optedInFriends.length === 0 ? (
-                <Link
-                  href="/circle"
-                  className="inline-block text-xs font-medium text-grid-blue underline underline-offset-2"
-                >
-                  Enable a trusted friend on the Circle tab →
-                </Link>
-              ) : (
+            {/* Minimal Friend Check-In Strip */}
+            {optedInFriends.length > 0 ? (
+              <section className="space-y-2">
+                <h2 className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted px-1">
+                  Ask for a check-in
+                </h2>
                 <div className="flex flex-wrap gap-2">
                   {optedInFriends.map((friend) => {
                     const sent = nudgeSentTo === friend.displayName;
@@ -1657,17 +1284,13 @@ export default function TodayPage() {
                         onClick={() =>
                           void sendNudge(friend.id, friend.displayName)
                         }
-                        className={`px-3 py-1.5 rounded-full text-xs font-medium border inline-flex items-center gap-1.5 transition ${
+                        className={`px-3.5 py-2 rounded-full text-xs font-semibold border inline-flex items-center gap-2 transition ${
                           sent
-                            ? "bg-grid-blue-soft border-grid-blue text-grid-blue"
-                            : "border-border bg-background hover:bg-surface-muted"
+                            ? "bg-grid-blue text-white border-grid-blue"
+                            : "bg-surface border-border text-foreground hover:border-grid-blue/50"
                         }`}
                       >
-                        <span>
-                          {sent
-                            ? `Prompt sent to ${friend.displayName}`
-                            : `Ask ${friend.displayName}`}
-                        </span>
+                        <span>{sent ? `Pinged ${friend.displayName}` : friend.displayName}</span>
                         <StreakPill
                           streak={friendLive.currentStreak}
                           todayStatus={friendLive.todayStatus}
@@ -1677,20 +1300,48 @@ export default function TodayPage() {
                     );
                   })}
                 </div>
-              )}
-            </section>
+              </section>
+            ) : (
+              <div className="px-1">
+                <Link
+                  href="/circle"
+                  className="text-xs text-muted hover:text-grid-blue transition"
+                >
+                  + Enable a friend for check-in nudges in Circle
+                </Link>
+              </div>
+            )}
+
+            {/* Discreet Reset Action */}
+            {commitments.length > 0 && (
+              <div className="pt-2 flex justify-center">
+                <button
+                  type="button"
+                  disabled={resettingAll}
+                  onClick={() => void resetAllActivities()}
+                  className="inline-flex items-center gap-1.5 text-xs text-muted hover:text-red-500 disabled:opacity-50 py-2 transition"
+                >
+                  {resettingAll ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <RotateCcw className="w-3.5 h-3.5" />
+                  )}
+                  Reset all activities
+                </button>
+              </div>
+            )}
           </>
         )}
       </div>
 
-      {/* Floating Duolingo-style XP Pop Toast */}
+      {/* Floating XP Toast */}
       {xpToast && (
         <div
           key={xpToast.id}
           onAnimationEnd={() => setXpToast(null)}
-          className="animate-xp-pop pointer-events-none fixed bottom-28 left-1/2 z-50 rounded-full bg-grid-blue text-white border-2 border-[#1d4ed8] px-4 py-1.5 text-xs font-mono font-bold shadow-lg inline-flex items-center gap-1.5"
+          className="animate-xp-pop pointer-events-none fixed bottom-28 left-1/2 z-50 rounded-full bg-obsidian text-white border border-white/15 px-4 py-1.5 text-xs font-mono font-bold shadow-xl inline-flex items-center gap-1.5"
         >
-          <Sparkles className="w-3.5 h-3.5" />
+          <Sparkles className="w-3.5 h-3.5 text-[#60a5fa]" />
           {xpToast.label}
         </div>
       )}
