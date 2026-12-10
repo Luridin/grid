@@ -100,6 +100,9 @@ export function MobileShell({ children }: { children: React.ReactNode }) {
     sync();
     const mq = window.matchMedia("(prefers-color-scheme: dark)");
     mq.addEventListener("change", sync);
+    if ("serviceWorker" in navigator) {
+      void navigator.serviceWorker.register("/sw.js").catch(() => {});
+    }
     return () => mq.removeEventListener("change", sync);
   }, []);
 

@@ -40,3 +40,10 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# android twa packaging & signing keys
+/twa/
+*.apk
+*.apk.idsig
+*.aab
+*.keystore

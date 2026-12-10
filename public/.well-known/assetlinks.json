@@ -1,0 +1,9 @@
+[{
+      "relation": ["delegate_permission/common.handle_all_urls"],
+      "target": {
+        "namespace": "android_app",
+        "package_name": "app.vercel.grid_umber_five.twa",
+        "sha256_cert_fingerprints": ["15:E9:A5:E7:70:91:DA:03:81:C0:12:51:E7:D7:DB:48:A1:EF:6E:81:C4:48:25:6B:6D:E1:2F:2B:1E:39:86:E6"]
+      }
+    }]
+
