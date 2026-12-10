@@ -5,29 +5,50 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { ArrowLeft, Loader2, Lock } from "lucide-react";
 import { clearClientCache } from "@/lib/client-cache";
+import {
+  isAutomatedBrowser,
+  isTurnstileEnabled,
+  TurnstileWidget,
+} from "@/components/TurnstileWidget";
 
 export default function LoginPage() {
   const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [website, setWebsite] = useState("");
+  const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
+  const [turnstileReset, setTurnstileReset] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+
+  const requireTurnstile = isTurnstileEnabled();
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
+
+    if (isAutomatedBrowser()) {
+      setError("Automated browsers and AI agents are not allowed on Grid.");
+      return;
+    }
+    if (requireTurnstile && !turnstileToken) {
+      setError("Please complete the human verification check.");
+      return;
+    }
+
     setLoading(true);
 
     try {
       const res = await fetch("/api/auth/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, password }),
+        body: JSON.stringify({ email, password, website, turnstileToken }),
       });
 
       const data = (await res.json()) as { ok?: boolean; error?: string };
       if (!res.ok) {
         setError(data.error || "Sign in failed.");
+        setTurnstileReset((n) => n + 1);
         setLoading(false);
         return;
       }
@@ -68,6 +89,17 @@ export default function LoginPage() {
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-3">
+          {/* Hidden honeypot field (never filled by real humans) */}
+          <input
+            type="text"
+            name="website"
+            value={website}
+            onChange={(e) => setWebsite(e.target.value)}
+            tabIndex={-1}
+            autoComplete="off"
+            aria-hidden="true"
+            className="hidden"
+          />
           <input
             type="email"
             required
@@ -84,9 +116,13 @@ export default function LoginPage() {
             placeholder="Password"
             className="w-full rounded-xl border border-border bg-surface px-3.5 py-2.5 text-sm focus:outline-none focus:border-foreground"
           />
+          <TurnstileWidget
+            onToken={setTurnstileToken}
+            resetSignal={turnstileReset}
+          />
           <button
             type="submit"
-            disabled={loading}
+            disabled={loading || (requireTurnstile && !turnstileToken)}
             className="w-full py-3 rounded-xl bg-foreground text-background text-sm font-medium inline-flex items-center justify-center gap-2 disabled:opacity-50 active:scale-[0.99] transition"
           >
             {loading && <Loader2 className="w-4 h-4 animate-spin" />}

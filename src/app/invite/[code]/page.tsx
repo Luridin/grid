@@ -12,6 +12,11 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { clearClientCache } from "@/lib/client-cache";
+import {
+  isAutomatedBrowser,
+  isTurnstileEnabled,
+  TurnstileWidget,
+} from "@/components/TurnstileWidget";
 
 const DAYS = [
   { label: "Mon", value: 1 },
@@ -50,8 +55,13 @@ function InviteJoinContent({
   const [handle, setHandle] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [website, setWebsite] = useState("");
+  const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
+  const [turnstileReset, setTurnstileReset] = useState(0);
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+
+  const requireTurnstile = isTurnstileEnabled();
 
   useEffect(() => {
     let active = true;
@@ -103,6 +113,16 @@ function InviteJoinContent({
   async function handleJoin(e: React.FormEvent) {
     e.preventDefault();
     setFormError(null);
+
+    if (isAutomatedBrowser()) {
+      setFormError("Automated browsers and AI agents are not allowed on Grid.");
+      return;
+    }
+    if (requireTurnstile && !turnstileToken) {
+      setFormError("Please complete the human verification check.");
+      return;
+    }
+
     setSubmitting(true);
 
     try {
@@ -120,6 +140,8 @@ function InviteJoinContent({
           password,
           timezone,
           scheduledDays: selectedDays,
+          website,
+          turnstileToken,
         }),
       });
 
@@ -131,6 +153,7 @@ function InviteJoinContent({
 
       if (!res.ok) {
         setFormError(data.error || "Could not complete signup.");
+        setTurnstileReset((n) => n + 1);
         setSubmitting(false);
         return;
       }
@@ -236,6 +259,17 @@ function InviteJoinContent({
           </div>
 
           <form onSubmit={handleJoin} className="space-y-4">
+            {/* Hidden honeypot field (never filled by real humans) */}
+            <input
+              type="text"
+              name="website"
+              value={website}
+              onChange={(e) => setWebsite(e.target.value)}
+              tabIndex={-1}
+              autoComplete="off"
+              aria-hidden="true"
+              className="hidden"
+            />
             <div className="space-y-2.5">
               <input
                 type="text"
@@ -303,9 +337,14 @@ function InviteJoinContent({
               </p>
             )}
 
+            <TurnstileWidget
+              onToken={setTurnstileToken}
+              resetSignal={turnstileReset}
+            />
+
             <button
               type="submit"
-              disabled={submitting}
+              disabled={submitting || (requireTurnstile && !turnstileToken)}
               className="duo-btn-blue w-full py-3 text-sm inline-flex items-center justify-center gap-2 disabled:opacity-50"
             >
               {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
