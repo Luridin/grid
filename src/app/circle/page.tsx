@@ -1,10 +1,19 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Check, Copy, Loader2, ShieldBan, UserPlus, X } from "lucide-react";
+import { AnimatePresence, motion } from "framer-motion";
+import {
+  Check,
+  Copy,
+  Handshake,
+  Loader2,
+  ShieldBan,
+  UserPlus,
+  X,
+} from "lucide-react";
 import { AuthGate } from "@/components/AuthGate";
 import { useLiveStreaks } from "@/components/LiveStreakProvider";
-import { UserIdentity } from "@/components/UserIdentity";
+import { GRID_SPRING, UserIdentity } from "@/components/UserIdentity";
 import { MemberAvatar } from "@/components/MemberAvatar";
 import { getCached, setCached } from "@/lib/client-cache";
 import type { LiveStreakBadgeData } from "@/lib/live-streaks";
@@ -25,11 +34,22 @@ type FriendRow = {
   liveStreak?: LiveStreakBadgeData;
 };
 
+type PendingIntro = {
+  id: string;
+  otherUserId: string;
+  otherName: string;
+  otherHandle: string;
+  introducerName: string | null;
+  iAccepted: boolean;
+  createdAt: string;
+};
+
 type CirclePayload = {
   authenticated: boolean;
   freeInvitesRemaining?: number;
   invites?: InviteRow[];
   friends?: FriendRow[];
+  pendingIntroductions?: PendingIntro[];
   liveStreaks?: Record<string, LiveStreakBadgeData>;
 };
 
@@ -45,9 +65,22 @@ export default function CirclePage() {
   );
   const [invites, setInvites] = useState<InviteRow[]>(cached?.invites ?? []);
   const [friends, setFriends] = useState<FriendRow[]>(cached?.friends ?? []);
+  const [pendingIntros, setPendingIntros] = useState<PendingIntro[]>(
+    cached?.pendingIntroductions ?? []
+  );
+
   const [creatingInvite, setCreatingInvite] = useState(false);
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  // Friend Introduction modal state
+  const [introOpen, setIntroOpen] = useState(false);
+  const [friendAId, setFriendAId] = useState("");
+  const [friendBId, setFriendBId] = useState("");
+  const [introducing, setIntroducing] = useState(false);
+  const [introError, setIntroError] = useState<string | null>(null);
+  const [respondingId, setRespondingId] = useState<string | null>(null);
 
   const loadCircle = useCallback(async () => {
     try {
@@ -63,6 +96,7 @@ export default function CirclePage() {
       setRemainingInvites(data.freeInvitesRemaining ?? 0);
       setInvites(data.invites ?? []);
       setFriends(data.friends ?? []);
+      setPendingIntros(data.pendingIntroductions ?? []);
       if (data.liveStreaks) {
         hydrateStreaks(data.liveStreaks);
       }
@@ -96,6 +130,54 @@ export default function CirclePage() {
     const res = await fetch(`/api/invites/${inviteId}`, { method: "DELETE" });
     if (res.ok) {
       await loadCircle();
+    }
+  }
+
+  async function handleIntroduce(e: React.FormEvent) {
+    e.preventDefault();
+    setIntroError(null);
+    if (!friendAId || !friendBId || friendAId === friendBId) {
+      setIntroError("Select two different friends.");
+      return;
+    }
+
+    setIntroducing(true);
+    try {
+      const res = await fetch("/api/connections/introduce", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ friendAId, friendBId }),
+      });
+      const data = (await res.json()) as { error?: string; message?: string };
+      if (!res.ok) {
+        setIntroError(data.error || "Could not send introduction.");
+      } else {
+        setIntroOpen(false);
+        setFriendAId("");
+        setFriendBId("");
+        setNotice(data.message || "Introduction sent.");
+      }
+    } finally {
+      setIntroducing(false);
+    }
+  }
+
+  async function respondToIntro(
+    otherUserId: string,
+    action: "accept" | "decline"
+  ) {
+    setRespondingId(otherUserId);
+    try {
+      const res = await fetch(`/api/connections/${otherUserId}/respond`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action }),
+      });
+      if (res.ok) {
+        await loadCircle();
+      }
+    } finally {
+      setRespondingId(null);
     }
   }
 
@@ -160,14 +242,44 @@ export default function CirclePage() {
 
   return (
     <div className="flex flex-col">
-      <header className="sticky top-0 z-30 bg-background/85 backdrop-blur-xl border-b border-border/70 px-5 pt-safe pb-3 flex items-center justify-between">
+      <header className="sticky top-0 z-30 bg-background/85 backdrop-blur-xl border-b border-border/70 px-5 pt-safe pb-3 flex items-center justify-between gap-2">
         <h1 className="text-xl font-bold tracking-[-0.03em]">Circle</h1>
-        <span className="font-mono text-xs text-muted">
-          {friends.length} {friends.length === 1 ? "member" : "members"}
-        </span>
+        <div className="flex items-center gap-2">
+          {friends.length >= 2 && (
+            <button
+              type="button"
+              onClick={() => {
+                setIntroError(null);
+                setFriendAId(friends[0]?.id ?? "");
+                setFriendBId(friends[1]?.id ?? "");
+                setIntroOpen(true);
+              }}
+              className="duo-btn-outline inline-flex items-center gap-1.5 text-xs px-3 py-1.5"
+            >
+              <Handshake className="w-3.5 h-3.5 text-grid-blue" />
+              Introduce
+            </button>
+          )}
+          <span className="font-mono text-xs text-muted">
+            {friends.length}
+          </span>
+        </div>
       </header>
 
       <div className="px-4 py-4 space-y-5">
+        {notice && (
+          <div className="flex items-center justify-between gap-2 text-xs text-grid-blue bg-grid-blue-soft rounded-xl px-3.5 py-2.5 font-medium">
+            <span>{notice}</span>
+            <button
+              type="button"
+              onClick={() => setNotice(null)}
+              aria-label="Dismiss"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+
         {/* Obsidian Club Pass / Invites Hero */}
         <section className="rounded-3xl bg-obsidian text-white bg-dot-grid-dark border border-white/10 p-5 shadow-[0_14px_32px_rgba(11,13,17,0.22)] space-y-4">
           <div className="flex items-end justify-between">
@@ -254,6 +366,71 @@ export default function CirclePage() {
           )}
         </section>
 
+        {/* Pending Friend Introductions (Both recipients must accept) */}
+        {pendingIntros.length > 0 && (
+          <section className="space-y-2">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted px-1">
+              Introductions ({pendingIntros.length})
+            </p>
+            <ul className="club-panel divide-y divide-border overflow-hidden">
+              {pendingIntros.map((intro) => (
+                <li
+                  key={intro.id}
+                  className="px-4 py-3.5 flex items-center justify-between gap-3"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <MemberAvatar
+                      seed={intro.otherUserId}
+                      name={intro.otherName}
+                      size="md"
+                    />
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold truncate">
+                        {intro.otherName}
+                      </p>
+                      <p className="text-[11px] text-muted truncate">
+                        {intro.introducerName
+                          ? `Via ${intro.introducerName}`
+                          : `@${intro.otherHandle}`}
+                      </p>
+                    </div>
+                  </div>
+
+                  {intro.iAccepted ? (
+                    <span className="font-mono text-[11px] text-muted shrink-0">
+                      Waiting...
+                    </span>
+                  ) : (
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        disabled={respondingId === intro.otherUserId}
+                        onClick={() =>
+                          void respondToIntro(intro.otherUserId, "accept")
+                        }
+                        className="duo-btn-blue px-3 py-1.5 text-xs disabled:opacity-50"
+                      >
+                        Accept
+                      </button>
+                      <button
+                        type="button"
+                        disabled={respondingId === intro.otherUserId}
+                        onClick={() =>
+                          void respondToIntro(intro.otherUserId, "decline")
+                        }
+                        aria-label="Decline introduction"
+                        className="p-1.5 text-muted hover:text-foreground"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+
         {/* Clean Hairline Roster */}
         <section className="space-y-2">
           <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted px-1">
@@ -315,6 +492,96 @@ export default function CirclePage() {
           )}
         </section>
       </div>
+
+      {/* Friend Introduction Modal */}
+      <AnimatePresence>
+        {introOpen && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.16 }}
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setIntroOpen(false);
+            }}
+            className="fixed inset-0 z-50 bg-black/50 backdrop-blur-[2px] flex items-end justify-center"
+          >
+            <motion.form
+              initial={{ y: "100%" }}
+              animate={{ y: 0 }}
+              exit={{ y: "100%" }}
+              transition={GRID_SPRING}
+              onSubmit={handleIntroduce}
+              className="w-full max-w-[430px] bg-surface rounded-t-3xl border-t border-border p-5 pb-safe space-y-4"
+            >
+              <div className="flex items-center justify-between">
+                <h2 className="text-base font-bold tracking-tight">
+                  Introduce two friends
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => setIntroOpen(false)}
+                  aria-label="Close"
+                  className="p-1.5 rounded-full hover:bg-surface-muted"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="space-y-3">
+                <label className="block space-y-1">
+                  <span className="text-[11px] font-semibold uppercase tracking-wider text-muted">
+                    First friend
+                  </span>
+                  <select
+                    value={friendAId}
+                    onChange={(e) => setFriendAId(e.target.value)}
+                    className="w-full rounded-xl border border-border bg-background px-3.5 py-2.5 text-sm focus:outline-none focus:border-grid-blue"
+                  >
+                    {friends.map((f) => (
+                      <option key={f.id} value={f.id}>
+                        {f.displayName} (@{f.handle})
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <label className="block space-y-1">
+                  <span className="text-[11px] font-semibold uppercase tracking-wider text-muted">
+                    Second friend
+                  </span>
+                  <select
+                    value={friendBId}
+                    onChange={(e) => setFriendBId(e.target.value)}
+                    className="w-full rounded-xl border border-border bg-background px-3.5 py-2.5 text-sm focus:outline-none focus:border-grid-blue"
+                  >
+                    {friends.map((f) => (
+                      <option key={f.id} value={f.id}>
+                        {f.displayName} (@{f.handle})
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+
+              {introError && (
+                <p className="text-xs text-red-700 bg-red-50 border border-red-200 dark:bg-red-950/40 dark:border-red-900/60 dark:text-red-300 rounded-xl p-2.5">
+                  {introError}
+                </p>
+              )}
+
+              <button
+                type="submit"
+                disabled={introducing}
+                className="duo-btn-blue w-full py-3 text-sm inline-flex items-center justify-center gap-2 disabled:opacity-50"
+              >
+                {introducing && <Loader2 className="w-4 h-4 animate-spin" />}
+                Send introduction
+              </button>
+            </motion.form>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

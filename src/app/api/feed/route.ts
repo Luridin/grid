@@ -62,7 +62,7 @@ export async function GET() {
     return NextResponse.json({ error: error.message }, { status: 500 });
   }
 
-  // Collect all author & responder IDs to join against live user_streaks (Single Source of Truth)
+  const postIds = (rawPosts ?? []).map((p) => p.id);
   const streakUserIds: string[] = [user.id];
   for (const post of rawPosts ?? []) {
     streakUserIds.push(post.author_id);
@@ -70,7 +70,31 @@ export async function GET() {
       streakUserIds.push(r.author_id);
     }
   }
-  const streakMap = await fetchLiveStreaksMap(supabase, streakUserIds);
+
+  // Fetch live streaks and grouped reactions in parallel (graceful fallback if migration 005 isn't applied yet)
+  const [streakMap, reactionsResult] = await Promise.all([
+    fetchLiveStreaksMap(supabase, streakUserIds),
+    postIds.length > 0
+      ? supabase
+          .from("post_reactions")
+          .select("post_id, user_id, emoji")
+          .in("post_id", postIds)
+      : Promise.resolve({ data: [] }),
+  ]);
+
+  const reactionsByPost = new Map<
+    string,
+    Map<string, { count: number; reactedByMe: boolean }>
+  >();
+  for (const r of reactionsResult.data ?? []) {
+    const postMap = reactionsByPost.get(r.post_id) ?? new Map();
+    const curr = postMap.get(r.emoji) ?? { count: 0, reactedByMe: false };
+    curr.count += 1;
+    if (r.user_id === user.id) curr.reactedByMe = true;
+    postMap.set(r.emoji, curr);
+    reactionsByPost.set(r.post_id, postMap);
+  }
+
   const liveStreaks = Object.fromEntries(streakMap.entries());
 
   const posts = (rawPosts ?? []).map((post) => {
@@ -98,6 +122,15 @@ export async function GET() {
         };
       });
 
+    const reactionMap = reactionsByPost.get(post.id);
+    const reactions = reactionMap
+      ? Array.from(reactionMap.entries()).map(([emoji, info]) => ({
+          emoji,
+          count: info.count,
+          reactedByMe: info.reactedByMe,
+        }))
+      : [];
+
     return {
       id: post.id,
       authorId: post.author_id,
@@ -113,6 +146,7 @@ export async function GET() {
       audience: post.audience as "all_friends" | "close_circle",
       hasMedia: Boolean(post.media_path),
       createdAt: post.created_at,
+      reactions,
       responses,
     };
   });

@@ -15,9 +15,16 @@ import { AuthGate } from "@/components/AuthGate";
 import { useLiveStreaks } from "@/components/LiveStreakProvider";
 import { UserIdentity } from "@/components/UserIdentity";
 import { MemberAvatar } from "@/components/MemberAvatar";
+import { ActivityBellButton } from "@/components/ActivityDrawer";
 import { getCached, setCached } from "@/lib/client-cache";
 import { playHabitPop } from "@/lib/sound";
 import type { LiveStreakBadgeData } from "@/lib/live-streaks";
+
+type FeedReaction = {
+  emoji: string;
+  count: number;
+  reactedByMe: boolean;
+};
 
 type FeedResponse = {
   id: string;
@@ -40,6 +47,7 @@ type FeedPost = {
   audience: "all_friends" | "close_circle";
   hasMedia: boolean;
   createdAt: string;
+  reactions?: FeedReaction[];
   responses: FeedResponse[];
 };
 
@@ -506,7 +514,49 @@ export default function FeedPage() {
 
   async function handleQuickReaction(postId: string, emoji: string) {
     playHabitPop();
-    await sendResponse(postId, emoji);
+
+    // 0ms optimistic grouped reaction toggle
+    setPosts((prev) =>
+      prev.map((p) => {
+        if (p.id !== postId) return p;
+        const current = p.reactions ?? [];
+        const existing = current.find((r) => r.emoji === emoji);
+        let nextReactions: FeedReaction[];
+        if (existing) {
+          if (existing.reactedByMe) {
+            nextReactions =
+              existing.count <= 1
+                ? current.filter((r) => r.emoji !== emoji)
+                : current.map((r) =>
+                    r.emoji === emoji
+                      ? { ...r, count: r.count - 1, reactedByMe: false }
+                      : r
+                  );
+          } else {
+            nextReactions = current.map((r) =>
+              r.emoji === emoji
+                ? { ...r, count: r.count + 1, reactedByMe: true }
+                : r
+            );
+          }
+        } else {
+          nextReactions = [
+            ...current,
+            { emoji, count: 1, reactedByMe: true },
+          ];
+        }
+        return { ...p, reactions: nextReactions };
+      })
+    );
+
+    const res = await fetch(`/api/posts/${postId}/reactions`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ emoji }),
+    });
+    if (!res.ok) {
+      void loadFeed();
+    }
   }
 
   if (loading) {
@@ -558,14 +608,17 @@ export default function FeedPage() {
           </button>
         </div>
 
-        <button
-          type="button"
-          onClick={() => setComposerOpen(true)}
-          className="duo-btn-dark inline-flex items-center gap-1 text-xs px-3.5 py-1.5"
-        >
-          <Plus className="w-3.5 h-3.5" strokeWidth={2.75} />
-          Post
-        </button>
+        <div className="flex items-center gap-2">
+          <ActivityBellButton />
+          <button
+            type="button"
+            onClick={() => setComposerOpen(true)}
+            className="duo-btn-dark inline-flex items-center gap-1 text-xs px-3.5 py-1.5"
+          >
+            <Plus className="w-3.5 h-3.5" strokeWidth={2.75} />
+            Post
+          </button>
+        </div>
       </header>
 
       <div className="flex-1 flex flex-col px-4 pt-4 pb-4 gap-3">
@@ -712,24 +765,38 @@ export default function FeedPage() {
                         </p>
                       </div>
 
-                      {/* 1-Tap Quick Reactions */}
-                      <div className="flex items-center gap-1.5">
-                        {QUICK_REACTIONS.map((emoji) => (
-                          <button
-                            key={emoji}
-                            type="button"
-                            onClick={() =>
-                              void handleQuickReaction(activePost.id, emoji)
-                            }
-                            className={`px-3 py-1 rounded-full text-sm transition active:scale-90 ${
-                              isHighlightCard
-                                ? "bg-white/10 hover:bg-white/20 border border-white/10"
-                                : "bg-surface-muted hover:bg-grid-blue-soft border border-border"
-                            }`}
-                          >
-                            {emoji}
-                          </button>
-                        ))}
+                      {/* Grouped Toggleable Quick Reactions */}
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        {QUICK_REACTIONS.map((emoji) => {
+                          const stat = (activePost.reactions ?? []).find(
+                            (r) => r.emoji === emoji
+                          );
+                          const active = Boolean(stat?.reactedByMe);
+                          const count = stat?.count ?? 0;
+                          return (
+                            <button
+                              key={emoji}
+                              type="button"
+                              onClick={() =>
+                                void handleQuickReaction(activePost.id, emoji)
+                              }
+                              className={`px-3 py-1 rounded-full text-sm inline-flex items-center gap-1.5 border transition active:scale-90 ${
+                                active
+                                  ? "bg-grid-blue text-white border-grid-blue font-semibold"
+                                  : isHighlightCard
+                                    ? "bg-white/10 hover:bg-white/20 border-white/10 text-white"
+                                    : "bg-surface-muted hover:bg-grid-blue-soft border-border text-foreground"
+                              }`}
+                            >
+                              <span>{emoji}</span>
+                              {count > 0 && (
+                                <span className="font-mono text-[11px] leading-none">
+                                  {count}
+                                </span>
+                              )}
+                            </button>
+                          );
+                        })}
                       </div>
                     </div>
 

@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import {
+  Bell,
   Download,
   Loader2,
   LogOut,
@@ -43,6 +44,17 @@ type AccountPayload = {
 };
 
 const emptySubscribe = () => () => {};
+
+function urlBase64ToUint8Array(base64String: string) {
+  const padding = "=".repeat((4 - (base64String.length % 4)) % 4);
+  const base64 = (base64String + padding).replace(/-/g, "+").replace(/_/g, "/");
+  const rawData = window.atob(base64);
+  const outputArray = new Uint8Array(rawData.length);
+  for (let i = 0; i < rawData.length; ++i) {
+    outputArray[i] = rawData.charCodeAt(i);
+  }
+  return outputArray;
+}
 
 export default function AccountPage() {
   const router = useRouter();
@@ -89,6 +101,10 @@ export default function AccountPage() {
     cached?.profile?.notifications_enabled ?? true
   );
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
+  const [pushStatus, setPushStatus] = useState<
+    "idle" | "enabled" | "unsupported" | "needs_vapid" | "denied"
+  >("idle");
+  const [pushBusy, setPushBusy] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
   const loadAccount = useCallback(async () => {
@@ -143,6 +159,52 @@ export default function AccountPage() {
     setSoundMuted(nextMuted);
     if (!nextMuted) {
       playHabitPop();
+    }
+  }
+
+  async function handleEnablePush() {
+    const vapidKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY?.trim();
+    if (!vapidKey) {
+      setPushStatus("needs_vapid");
+      return;
+    }
+    if (
+      typeof window === "undefined" ||
+      !("serviceWorker" in navigator) ||
+      !("PushManager" in window)
+    ) {
+      setPushStatus("unsupported");
+      return;
+    }
+
+    setPushBusy(true);
+    try {
+      const permission = await Notification.requestPermission();
+      if (permission !== "granted") {
+        setPushStatus("denied");
+        return;
+      }
+
+      const reg = await navigator.serviceWorker.register("/sw.js");
+      await navigator.serviceWorker.ready;
+      const existing = await reg.pushManager.getSubscription();
+      const sub =
+        existing ??
+        (await reg.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: urlBase64ToUint8Array(vapidKey),
+        }));
+
+      const res = await fetch("/api/push/subscribe", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(sub.toJSON()),
+      });
+      if (res.ok) {
+        setPushStatus("enabled");
+      }
+    } finally {
+      setPushBusy(false);
     }
   }
 
@@ -298,6 +360,49 @@ export default function AccountPage() {
                 }`}
               >
                 {soundMuted ? "Muted" : "On"}
+              </button>
+            </div>
+
+            {/* Web Push Alerts */}
+            <div className="p-4 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <Bell className="w-4 h-4 text-grid-blue shrink-0" />
+                <div className="min-w-0">
+                  <span className="text-sm font-semibold block">
+                    Push notifications
+                  </span>
+                  {pushStatus === "needs_vapid" && (
+                    <span className="text-[11px] text-muted block">
+                      Add VAPID keys in Vercel env to activate
+                    </span>
+                  )}
+                  {pushStatus === "unsupported" && (
+                    <span className="text-[11px] text-muted block">
+                      Install to Home Screen to enable push
+                    </span>
+                  )}
+                  {pushStatus === "denied" && (
+                    <span className="text-[11px] text-muted block">
+                      Permission blocked in browser settings
+                    </span>
+                  )}
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={pushBusy || pushStatus === "enabled"}
+                onClick={() => void handleEnablePush()}
+                className={`text-xs font-semibold px-3 py-1 rounded-full border shrink-0 transition ${
+                  pushStatus === "enabled"
+                    ? "bg-grid-blue-soft border-grid-blue/35 text-grid-blue"
+                    : "bg-surface-muted border-border text-foreground hover:border-grid-blue/40"
+                }`}
+              >
+                {pushBusy
+                  ? "..."
+                  : pushStatus === "enabled"
+                    ? "Active"
+                    : "Enable"}
               </button>
             </div>
 
