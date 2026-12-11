@@ -7,6 +7,7 @@ export const metadata: Metadata = {
   description:
     "Invite-only close-friend feed and private habit commitments. No ads, no reels, no distractions.",
   applicationName: "Grid",
+  manifest: "/manifest-v2.json",
   appleWebApp: {
     capable: true,
     statusBarStyle: "default",
@@ -18,6 +19,7 @@ export const metadata: Metadata = {
   icons: {
     icon: [
       { url: "/icons/grid-192.png", sizes: "192x192", type: "image/png" },
+      { url: "/favicon.ico", sizes: "48x48" },
       { url: "/logo.svg", type: "image/svg+xml" },
     ],
     apple: "/icons/grid-192.png",

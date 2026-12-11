@@ -41,4 +41,9 @@ User-agent: Applebot-Extended
 Disallow: /
 
 User-agent: *
+Allow: /manifest-v2.json
+Allow: /manifest.webmanifest
+Allow: /icons/
+Allow: /favicon.ico
+Allow: /.well-known/
 Disallow: /
