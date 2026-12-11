@@ -11,6 +11,7 @@ import {
   readPersistedCache,
   setCached,
 } from "@/lib/client-cache";
+import { triggerFirstTimeTourIfNeeded } from "@/lib/guided-tour";
 import type { LiveStreakBadgeData } from "@/lib/live-streaks";
 
 type TimelineResponse = {
@@ -97,6 +98,7 @@ export default function TimelinePage() {
       }
       setCached("timeline", data);
       setAuthenticated(true);
+      triggerFirstTimeTourIfNeeded();
       setUserId(data.userId ?? null);
       setAvatarUrl(data.avatarUrl ?? null);
       setDisplayName(data.profile?.display_name ?? "");

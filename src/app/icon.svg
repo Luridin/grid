@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192" fill="none">
+  <rect width="192" height="192" rx="44" fill="#0B0D11" />
+  <g transform="translate(36 16)">
+    <path
+      fill="#FFFFFF"
+      fill-rule="evenodd"
+      clip-rule="evenodd"
+      d="M60 8 L105.5 34.27 V48.34 L83.11 61.26 L105.5 74.19 V125.83 L60 152 L14.5 125.83 V34.27 Z M60 34.36 L82.47 47.35 V60.31 L78.98 62.31 L60 51.35 L51.82 56.08 V104.07 L68.18 113.51 V95.34 L60 90.61 V73.74 L82.47 86.76 V138.53 L37.53 112.59 V47.35 Z"
+    />
+  </g>
+</svg>

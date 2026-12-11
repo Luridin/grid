@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { clearClientCache } from "@/lib/client-cache";
 import { resetPrewarmFlag } from "@/lib/prefetch";
+import { AnimatedGridLogo, GridLogo } from "@/components/GridLogo";
 import {
   isAutomatedBrowser,
   isTurnstileEnabled,
@@ -175,7 +176,7 @@ function InviteJoinContent({
 
   return (
     <div className="flex-1 flex flex-col px-5 pt-safe pb-8">
-      <div className="py-3">
+      <div className="py-3 flex items-center justify-between">
         <Link
           href="/"
           className="inline-flex items-center gap-1.5 text-xs text-muted hover:text-foreground"
@@ -183,6 +184,10 @@ function InviteJoinContent({
           <ArrowLeft className="w-3.5 h-3.5" />
           Back
         </Link>
+        <div className="inline-flex items-center gap-1.5">
+          <GridLogo className="w-3.5 h-[18px] text-foreground" />
+          <span className="text-xs font-bold tracking-[-0.04em]">GRID</span>
+        </div>
       </div>
 
       {validation.state === "loading" && (
@@ -223,11 +228,14 @@ function InviteJoinContent({
 
       {validation.state === "valid" && (
         <div className="space-y-5 mt-2">
-          <div className="space-y-2">
-            <span className="inline-flex items-center gap-1.5 font-mono text-[11px] bg-accent-soft text-accent px-2.5 py-1 rounded-full">
-              <ShieldCheck className="w-3.5 h-3.5" />
-              {validation.code}
-            </span>
+          <div className="space-y-3">
+            <div className="flex items-center justify-between gap-3">
+              <AnimatedGridLogo size={42} className="text-foreground" />
+              <span className="inline-flex items-center gap-1.5 font-mono text-[11px] bg-accent-soft text-accent px-2.5 py-1 rounded-full">
+                <ShieldCheck className="w-3.5 h-3.5" />
+                {validation.code}
+              </span>
+            </div>
             <h1 className="text-2xl font-semibold tracking-tight">
               {validation.inviterName
                 ? `${validation.inviterName} invited you to Grid`

@@ -10,17 +10,22 @@ import {
 } from "react";
 import {
   Bell,
+  BookOpen,
   Camera,
+  ChevronDown,
+  Compass,
   Download,
   Loader2,
   LogOut,
   Monitor,
   Moon,
+  Play,
   Sun,
   Trash2,
   Volume2,
   VolumeX,
 } from "lucide-react";
+import { AnimatePresence, motion } from "framer-motion";
 import { AuthGate } from "@/components/AuthGate";
 import { useLiveStreaks } from "@/components/LiveStreakProvider";
 import { UserIdentity } from "@/components/UserIdentity";
@@ -37,6 +42,12 @@ import {
   setCached,
 } from "@/lib/client-cache";
 import { resetPrewarmFlag } from "@/lib/prefetch";
+import {
+  APP_GUIDELINES,
+  resetTourSessionCheck,
+  startGuidedTour,
+  triggerFirstTimeTourIfNeeded,
+} from "@/lib/guided-tour";
 import type { LiveStreakBadgeData } from "@/lib/live-streaks";
 import {
   applyTheme,
@@ -155,6 +166,7 @@ export default function AccountPage() {
     "idle" | "enabled" | "unsupported" | "needs_vapid" | "denied"
   >("idle");
   const [pushBusy, setPushBusy] = useState(false);
+  const [guidelinesOpen, setGuidelinesOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
   const loadAccount = useCallback(async () => {
@@ -194,6 +206,7 @@ export default function AccountPage() {
       }
       setCached("account", data);
       setAuthenticated(true);
+      triggerFirstTimeTourIfNeeded();
       setUserId(data.userId ?? null);
       setEmail(data.email ?? "");
       setAvatarUrl(data.avatarUrl ?? null);
@@ -387,6 +400,7 @@ export default function AccountPage() {
     clearClientCache();
     clearLocalAvatarOverrides();
     resetPrewarmFlag();
+    resetTourSessionCheck();
     await fetch("/api/auth/logout", { method: "POST" });
     setAuthenticated(false);
     router.refresh();
@@ -404,6 +418,7 @@ export default function AccountPage() {
       clearClientCache();
       clearLocalAvatarOverrides();
       resetPrewarmFlag();
+      resetTourSessionCheck();
       setAuthenticated(false);
       router.push("/");
       router.refresh();
@@ -678,6 +693,84 @@ export default function AccountPage() {
                   />
                 </label>
               </div>
+            </div>
+          </div>
+        </section>
+
+        {/* Guide & Interactive Walkthrough */}
+        <section className="space-y-2">
+          <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted px-1">
+            Guide
+          </p>
+
+          <div className="club-panel divide-y divide-border overflow-hidden">
+            <div className="p-4 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <Compass className="w-4 h-4 text-grid-blue shrink-0" />
+                <div className="min-w-0">
+                  <span className="text-sm font-semibold block">
+                    Guided tour
+                  </span>
+                  <span className="text-[11px] text-muted block">
+                    Interactive walkthrough of all 5 tabs
+                  </span>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  playHabitPop();
+                  startGuidedTour();
+                }}
+                className="duo-btn-blue px-3 py-1.5 text-xs inline-flex items-center gap-1.5 shrink-0"
+              >
+                <Play className="w-3 h-3 fill-current" />
+                Play tour
+              </button>
+            </div>
+
+            <div>
+              <button
+                type="button"
+                onClick={() => setGuidelinesOpen((v) => !v)}
+                aria-expanded={guidelinesOpen}
+                className="w-full px-4 py-3.5 flex items-center justify-between gap-3 hover:bg-surface-muted/50 transition"
+              >
+                <div className="flex items-center gap-2.5">
+                  <BookOpen className="w-4 h-4 text-grid-blue shrink-0" />
+                  <span className="text-sm font-semibold">App guidelines</span>
+                </div>
+                <ChevronDown
+                  className={`w-4 h-4 text-muted transition-transform ${
+                    guidelinesOpen ? "rotate-180" : ""
+                  }`}
+                />
+              </button>
+
+              <AnimatePresence initial={false}>
+                {guidelinesOpen && (
+                  <motion.div
+                    initial={{ height: 0, opacity: 0 }}
+                    animate={{ height: "auto", opacity: 1 }}
+                    exit={{ height: 0, opacity: 0 }}
+                    transition={{ duration: 0.22, ease: "easeInOut" }}
+                    className="overflow-hidden border-t border-border/70 bg-surface-muted/35"
+                  >
+                    <ul className="divide-y divide-border/70 px-4">
+                      {APP_GUIDELINES.map((item) => (
+                        <li key={item.title} className="py-3 space-y-0.5">
+                          <p className="text-xs font-semibold text-foreground">
+                            {item.title}
+                          </p>
+                          <p className="text-[11px] text-muted leading-relaxed">
+                            {item.detail}
+                          </p>
+                        </li>
+                      ))}
+                    </ul>
+                  </motion.div>
+                )}
+              </AnimatePresence>
             </div>
           </div>
         </section>

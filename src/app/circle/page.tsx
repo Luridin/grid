@@ -20,6 +20,7 @@ import {
   readPersistedCache,
   setCached,
 } from "@/lib/client-cache";
+import { triggerFirstTimeTourIfNeeded } from "@/lib/guided-tour";
 import type { LiveStreakBadgeData } from "@/lib/live-streaks";
 
 type InviteRow = {
@@ -114,6 +115,7 @@ export default function CirclePage() {
       }
       setCached("circle", data);
       setAuthenticated(true);
+      triggerFirstTimeTourIfNeeded();
       setRemainingInvites(data.freeInvitesRemaining ?? 0);
       setInvites(data.invites ?? []);
       setFriends(data.friends ?? []);

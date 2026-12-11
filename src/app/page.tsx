@@ -15,6 +15,7 @@ import { AuthGate } from "@/components/AuthGate";
 import { useLiveStreaks } from "@/components/LiveStreakProvider";
 import { UserIdentity } from "@/components/UserIdentity";
 import { MemberAvatar } from "@/components/MemberAvatar";
+import { GridLogo } from "@/components/GridLogo";
 import { ActivityBellButton } from "@/components/ActivityDrawer";
 import {
   getCached,
@@ -22,6 +23,7 @@ import {
   setCached,
 } from "@/lib/client-cache";
 import { playHabitPop } from "@/lib/sound";
+import { triggerFirstTimeTourIfNeeded } from "@/lib/guided-tour";
 import type { LiveStreakBadgeData } from "@/lib/live-streaks";
 
 type FeedReaction = {
@@ -155,6 +157,7 @@ export default function FeedPage() {
       }
       setCached("feed", data);
       setAuthenticated(true);
+      triggerFirstTimeTourIfNeeded();
       setMyProfile(data.profile ?? null);
       setFriendCount(data.friendCount ?? 0);
       if (data.liveStreaks) {
@@ -613,7 +616,10 @@ export default function FeedPage() {
       {/* Crisp Wordmark Header */}
       <header className="sticky top-0 z-30 bg-background/85 backdrop-blur-xl border-b border-border/70 px-5 pt-safe pb-3 flex items-center justify-between gap-3">
         <div className="flex items-center gap-2.5">
-          <h1 className="text-xl font-bold tracking-[-0.04em]">GRID</h1>
+          <div className="flex items-center gap-1.5">
+            <GridLogo className="w-[18px] h-6 text-foreground" />
+            <h1 className="text-xl font-bold tracking-[-0.04em]">GRID</h1>
+          </div>
           <button
             type="button"
             onClick={() => void loadFeed()}

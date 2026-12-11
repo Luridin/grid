@@ -38,6 +38,7 @@ import {
   readPersistedCache,
   setCached,
 } from "@/lib/client-cache";
+import { triggerFirstTimeTourIfNeeded } from "@/lib/guided-tour";
 import type { TrackingMethod } from "@/lib/activities";
 import type { DailySummaryRow, UserStreakRow } from "@/lib/gamification";
 import type { LiveStreakBadgeData } from "@/lib/live-streaks";
@@ -285,6 +286,7 @@ export default function TodayPage() {
         }
         setCached("today", data);
         setAuthenticated(true);
+        triggerFirstTimeTourIfNeeded();
         setUserId(data.userId ?? null);
         setYesterdayDate(data.yesterdayDate ?? "");
         setCommitments(data.commitments ?? []);

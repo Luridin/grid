@@ -2,15 +2,22 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { Suspense, useEffect } from "react";
+import { Suspense, useEffect, useSyncExternalStore } from "react";
 import { motion } from "framer-motion";
 import { applyTheme, getStoredTheme } from "@/lib/theme";
 import { hydrateClientCache } from "@/lib/client-cache";
 import { prewarmAllTabCaches } from "@/lib/prefetch";
 import {
+  getServerTourSnapshot,
+  getTourSnapshot,
+  GUIDED_TOUR_STEPS,
+  subscribeTour,
+} from "@/lib/guided-tour";
+import {
   LiveStreakProvider,
   useLiveStreaks,
 } from "@/components/LiveStreakProvider";
+import { GuidedTour } from "@/components/GuidedTour";
 import {
   AccountNavIcon,
   CircleNavIcon,
@@ -39,6 +46,15 @@ function MobileShellContent({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const { hydrateStreaks } = useLiveStreaks();
+  const tour = useSyncExternalStore(
+    subscribeTour,
+    getTourSnapshot,
+    getServerTourSnapshot
+  );
+  const tourStep = tour.active
+    ? GUIDED_TOUR_STEPS[tour.stepIndex] ?? null
+    : null;
+  const tourDockHref = tourStep?.dockHref ?? null;
   const hideNav = HIDE_NAV_PREFIXES.some((prefix) =>
     pathname.startsWith(prefix)
   );
@@ -71,52 +87,72 @@ function MobileShellContent({ children }: { children: React.ReactNode }) {
       </main>
 
       {!hideNav && (
-        <nav
-          aria-label="Primary navigation"
-          className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-[430px] bg-surface/85 backdrop-blur-xl border-t border-border pb-safe pt-2 px-3 z-40"
-        >
-          <ul className="grid grid-cols-5">
-            {NAV_ITEMS.map(({ href, label, Icon }) => {
-              const active =
-                href === "/" ? pathname === "/" : pathname.startsWith(href);
+        <>
+          <GuidedTour />
+          <nav
+            aria-label="Primary navigation"
+            className={`fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-[430px] bg-surface/90 backdrop-blur-xl border-t border-border pb-safe pt-2 px-3 transition-all ${
+              tourDockHref ? "z-[60]" : "z-40"
+            }`}
+          >
+            <ul className="grid grid-cols-5">
+              {NAV_ITEMS.map(({ href, label, Icon }) => {
+                const active =
+                  href === "/" ? pathname === "/" : pathname.startsWith(href);
+                const isSpotlight = tourDockHref === href;
+                const isDimmedByTour = Boolean(tourDockHref && !isSpotlight);
 
-              return (
-                <li key={href} className="relative">
-                  <Link
-                    href={href}
-                    className={`relative flex flex-col items-center justify-center gap-1 py-1.5 transition-colors ${
-                      active
-                        ? "text-grid-blue"
-                        : "text-muted hover:text-foreground"
-                    }`}
-                  >
-                    <motion.span
-                      animate={{ scale: active ? 1.1 : 1, y: active ? -1 : 0 }}
-                      whileTap={{ scale: 0.9 }}
-                      transition={DOCK_SPRING}
+                return (
+                  <li key={href} className="relative">
+                    <Link
+                      href={href}
+                      tabIndex={tour.active ? -1 : undefined}
+                      onClick={(e) => {
+                        if (tour.active) e.preventDefault();
+                      }}
+                      className={`relative flex flex-col items-center justify-center gap-1 py-1.5 rounded-2xl transition-all ${
+                        active || isSpotlight
+                          ? "text-grid-blue"
+                          : "text-muted hover:text-foreground"
+                      } ${
+                        isSpotlight
+                          ? "bg-grid-blue-soft/80 ring-2 ring-grid-blue shadow-[0_0_18px_rgba(37,99,235,0.35)]"
+                          : ""
+                      } ${isDimmedByTour ? "opacity-35" : ""}`}
                     >
-                      <Icon active={active} />
-                    </motion.span>
-                    <span
-                      className={`text-[10px] tracking-tight ${
-                        active ? "font-semibold" : "font-medium"
-                      }`}
-                    >
-                      {label}
-                    </span>
-                    {active && (
                       <motion.span
-                        layoutId="dock-indicator"
+                        animate={{
+                          scale: isSpotlight ? 1.16 : active ? 1.1 : 1,
+                          y: isSpotlight || active ? -1 : 0,
+                        }}
+                        whileTap={{ scale: 0.9 }}
                         transition={DOCK_SPRING}
-                        className="w-4 h-[3px] rounded-full bg-grid-blue mt-0.5"
-                      />
-                    )}
-                  </Link>
-                </li>
-              );
-            })}
-          </ul>
-        </nav>
+                      >
+                        <Icon active={active || isSpotlight} />
+                      </motion.span>
+                      <span
+                        className={`text-[10px] tracking-tight ${
+                          active || isSpotlight
+                            ? "font-semibold"
+                            : "font-medium"
+                        }`}
+                      >
+                        {label}
+                      </span>
+                      {(active || isSpotlight) && (
+                        <motion.span
+                          layoutId="dock-indicator"
+                          transition={DOCK_SPRING}
+                          className="w-4 h-[3px] rounded-full bg-grid-blue mt-0.5"
+                        />
+                      )}
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
+          </nav>
+        </>
       )}
     </>
   );
