@@ -263,7 +263,7 @@ function MemberProfileContent({
                 "This member profile is only visible to approved friends in their circle."}
             </p>
             <Link
-              href="/circle"
+              href="/account?tab=circle"
               className="duo-btn-blue inline-flex items-center justify-center px-4 py-2 text-xs mt-1"
             >
               Back to Circle

@@ -20,18 +20,14 @@ import {
 import { GuidedTour } from "@/components/GuidedTour";
 import {
   AccountNavIcon,
-  CircleNavIcon,
   FeedNavIcon,
-  TimelineNavIcon,
   TodayNavIcon,
 } from "@/components/NavIcons";
 
 const NAV_ITEMS = [
   { href: "/", label: "Feed", Icon: FeedNavIcon },
-  { href: "/circle", label: "Circle", Icon: CircleNavIcon },
   { href: "/today", label: "Today", Icon: TodayNavIcon },
-  { href: "/timeline", label: "Timeline", Icon: TimelineNavIcon },
-  { href: "/account", label: "Account", Icon: AccountNavIcon },
+  { href: "/account", label: "Profile", Icon: AccountNavIcon },
 ] as const;
 
 const HIDE_NAV_PREFIXES = ["/invite", "/login"];
@@ -95,7 +91,7 @@ function MobileShellContent({ children }: { children: React.ReactNode }) {
               tourDockHref ? "z-[60]" : "z-40"
             }`}
           >
-            <ul className="grid grid-cols-5">
+            <ul className="grid grid-cols-3">
               {NAV_ITEMS.map(({ href, label, Icon }) => {
                 const active =
                   href === "/" ? pathname === "/" : pathname.startsWith(href);

@@ -7,9 +7,7 @@ import { ArrowLeft, ArrowRight, Check, X } from "lucide-react";
 import { AnimatedGridLogo } from "@/components/GridLogo";
 import {
   AccountNavIcon,
-  CircleNavIcon,
   FeedNavIcon,
-  TimelineNavIcon,
   TodayNavIcon,
 } from "@/components/NavIcons";
 import { GRID_SPRING } from "@/components/UserIdentity";
@@ -25,11 +23,9 @@ import {
 import { playHabitPop } from "@/lib/sound";
 
 const DOCK_POINTER_LEFT: Record<string, string> = {
-  "/": "10%",
-  "/circle": "30%",
+  "/": "16.67%",
   "/today": "50%",
-  "/timeline": "70%",
-  "/account": "90%",
+  "/account": "83.33%",
 };
 
 function StepIcon({ id }: { id: TourStepId }) {
@@ -40,12 +36,8 @@ function StepIcon({ id }: { id: TourStepId }) {
   const icon =
     id === "feed" ? (
       <FeedNavIcon active className="w-5 h-5" />
-    ) : id === "circle" ? (
-      <CircleNavIcon active className="w-5 h-5" />
     ) : id === "today" ? (
       <TodayNavIcon active className="w-5 h-5" />
-    ) : id === "timeline" ? (
-      <TimelineNavIcon active className="w-5 h-5" />
     ) : (
       <AccountNavIcon active className="w-5 h-5" />
     );

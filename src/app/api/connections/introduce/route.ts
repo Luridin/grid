@@ -149,7 +149,7 @@ export async function POST(request: Request) {
           connectionId: created.id,
           pushTitle: "New Grid introduction",
           preview: `introduced you to ${nameB}`,
-          pushUrl: "/circle",
+          pushUrl: "/account?tab=circle",
         }),
         sendNotificationAndPush({
           recipientId: friendBId,
@@ -158,7 +158,7 @@ export async function POST(request: Request) {
           connectionId: created.id,
           pushTitle: "New Grid introduction",
           preview: `introduced you to ${nameA}`,
-          pushUrl: "/circle",
+          pushUrl: "/account?tab=circle",
         }),
       ]);
     } catch {

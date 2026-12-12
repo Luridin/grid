@@ -1347,7 +1347,7 @@ export default function TodayPage() {
             ) : (
               <div className="px-1">
                 <Link
-                  href="/circle"
+                  href="/account?tab=circle"
                   className="text-xs text-muted hover:text-grid-blue transition"
                 >
                   + Enable a friend for check-in nudges in Circle

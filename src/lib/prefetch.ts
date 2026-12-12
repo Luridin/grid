@@ -37,14 +37,14 @@ export async function prewarmAllTabCaches(
 
   const targets = [
     { key: "feed", path: "/", url: "/api/feed" },
-    { key: "circle", path: "/circle", url: "/api/circle" },
     {
       key: "today",
       path: "/today",
       url: `/api/today?date=${encodeURIComponent(date)}&hour=${hour}`,
     },
-    { key: "timeline", path: "/timeline", url: "/api/timeline" },
     { key: "account", path: "/account", url: "/api/account" },
+    { key: "circle", path: "/account", url: "/api/circle" },
+    { key: "timeline", path: "/account", url: "/api/timeline" },
   ];
 
   const toFetch = targets.filter((t) => {

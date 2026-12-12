@@ -49,6 +49,14 @@ export async function GET() {
   );
 }
 
+function sanitizeHandle(raw: string): string {
+  return raw
+    .trim()
+    .toLowerCase()
+    .replace(/^@+/, "")
+    .replace(/[^a-z0-9_]/g, "");
+}
+
 export async function PATCH(request: Request) {
   const supabase = await createServerSupabaseClient();
   const {
@@ -60,12 +68,18 @@ export async function PATCH(request: Request) {
   }
 
   let body: {
+    firstName?: string;
+    lastName?: string;
+    handle?: string;
     notificationsEnabled?: boolean;
     quietHoursStart?: string;
     quietHoursEnd?: string;
   };
   try {
     body = (await request.json()) as {
+      firstName?: string;
+      lastName?: string;
+      handle?: string;
       notificationsEnabled?: boolean;
       quietHoursStart?: string;
       quietHoursEnd?: string;
@@ -78,6 +92,53 @@ export async function PATCH(request: Request) {
     updated_at: new Date().toISOString(),
   };
 
+  if (body.firstName !== undefined || body.lastName !== undefined) {
+    const first = (body.firstName ?? "").trim();
+    const last = (body.lastName ?? "").trim();
+    const combined = [first, last].filter(Boolean).join(" ").trim();
+    if (combined.length < 2) {
+      return NextResponse.json(
+        { error: "Please enter at least 2 characters for your name." },
+        { status: 400 }
+      );
+    }
+    if (combined.length > 60) {
+      return NextResponse.json(
+        { error: "Name must be 60 characters or fewer." },
+        { status: 400 }
+      );
+    }
+    updates.display_name = combined;
+  }
+
+  if (body.handle !== undefined) {
+    const cleanHandle = sanitizeHandle(body.handle);
+    if (cleanHandle.length < 2 || cleanHandle.length > 30) {
+      return NextResponse.json(
+        {
+          error:
+            "Username must be 2–30 characters using letters, numbers, or underscores.",
+        },
+        { status: 400 }
+      );
+    }
+    const admin = createAdminSupabaseClient();
+    const { data: taken } = await admin
+      .from("profiles")
+      .select("id")
+      .eq("handle", cleanHandle)
+      .neq("id", user.id)
+      .maybeSingle();
+
+    if (taken) {
+      return NextResponse.json(
+        { error: `Username @${cleanHandle} is already taken.` },
+        { status: 409 }
+      );
+    }
+    updates.handle = cleanHandle;
+  }
+
   if (typeof body.notificationsEnabled === "boolean") {
     updates.notifications_enabled = body.notificationsEnabled;
   }
@@ -88,16 +149,18 @@ export async function PATCH(request: Request) {
     updates.quiet_hours_end = body.quietHoursEnd;
   }
 
-  const { error } = await supabase
+  const { data: updated, error } = await supabase
     .from("profiles")
     .update(updates)
-    .eq("id", user.id);
+    .eq("id", user.id)
+    .select("id, display_name, handle")
+    .maybeSingle();
 
   if (error) {
     return NextResponse.json({ error: error.message }, { status: 500 });
   }
 
-  return NextResponse.json({ ok: true });
+  return NextResponse.json({ ok: true, profile: updated });
 }
 
 /**

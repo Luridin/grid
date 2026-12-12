@@ -91,7 +91,7 @@ export async function POST(
           connectionId: conn.id,
           pushTitle: "New friend on Grid",
           preview: `accepted your introduction — you're now connected`,
-          pushUrl: "/circle",
+          pushUrl: "/account?tab=circle",
         });
       } catch {
         // Non-critical

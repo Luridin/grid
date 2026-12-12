@@ -1,12 +1,6 @@
 "use client";
 
-export type TourStepId =
-  | "welcome"
-  | "feed"
-  | "circle"
-  | "today"
-  | "timeline"
-  | "account";
+export type TourStepId = "welcome" | "feed" | "today" | "profile";
 
 export type TourStep = {
   id: TourStepId;
@@ -42,57 +36,33 @@ export const GUIDED_TOUR_STEPS: TourStep[] = [
     highlights: [
       "Swipe right for next post, swipe left to go back",
       "Tap 🔥 💪 👏 ⚡ for instant reactions or reply below",
-      "Tap Post anytime to share a quick update",
-    ],
-  },
-  {
-    id: "circle",
-    route: "/circle",
-    dockHref: "/circle",
-    eyebrow: "2 · Circle",
-    title: "Invite close friends & introduce people.",
-    body: "Every invite link is single-use and automatically connects you once redeemed.",
-    highlights: [
-      "Generate invite links from your Club Passes",
-      "Toggle check-in nudges per friend anytime",
-      "Introduce two friends — both must accept to connect",
+      "Tap any name or photo to view their profile",
     ],
   },
   {
     id: "today",
     route: "/today",
     dockHref: "/today",
-    eyebrow: "3 · Today & Analytics",
+    eyebrow: "2 · Today & Analytics",
     title: "Light up your Grid & grow your streak.",
     body: "Pick Core habits (+10 XP, streak-bearing) and optional Bonus habits (+5 XP). Hit 100% of Core habits to light up today's blue tile (+25 XP).",
     highlights: [
       "T+1 Lock: mid-day difficulty edits apply tomorrow",
       "2-hour grace window until 2 AM + 24h recovery",
-      "Switch to Analytics at the top for your 30-day grid",
+      "Switch to Analytics at the top for your 28-day grid",
     ],
   },
   {
-    id: "timeline",
-    route: "/timeline",
-    dockHref: "/timeline",
-    eyebrow: "4 · Timeline",
-    title: "Your personal chronological log.",
-    body: "Every post and shared streak milestone you publish is saved here, newest first, along with your friends' replies.",
-    highlights: [
-      "Revisit past check-ins and notes in order",
-      "Delete any post cleanly whenever you want",
-    ],
-  },
-  {
-    id: "account",
+    id: "profile",
     route: "/account",
     dockHref: "/account",
-    eyebrow: "5 · Account",
-    title: "Personalize Grid & replay anytime.",
-    body: "Add a profile photo, pick Light or Dark mode, toggle UI sounds & push alerts, or export your data.",
+    eyebrow: "3 · Profile",
+    title: "Your Timeline, Circle, Edit & Settings.",
+    body: "Everything about you lives here — your chronological post timeline, your invite-only circle, profile editing, and settings.",
     highlights: [
-      "Tap your avatar to upload a photo shown everywhere",
-      "Replay this guided tour anytime under Guide",
+      "Switch between Timeline & Circle tabs right on Profile",
+      "Tap Edit profile to update your photo, name, or @username",
+      "Tap the Settings gear icon for theme, sounds, push & this tour",
     ],
   },
 ];
