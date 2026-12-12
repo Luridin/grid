@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   useCallback,
@@ -499,7 +500,7 @@ export default function AccountPage() {
               <p className="text-xs text-white/55 font-mono truncate mt-0.5">
                 @{handle} · {email}
               </p>
-              <div className="flex items-center gap-2 mt-2">
+              <div className="flex flex-wrap items-center gap-2 mt-2">
                 <button
                   type="button"
                   disabled={avatarBusy}
@@ -512,6 +513,14 @@ export default function AccountPage() {
                       ? "Change photo"
                       : "Add photo"}
                 </button>
+                {(handle || userId) && (
+                  <Link
+                    href={`/u/${encodeURIComponent(handle || userId || "")}`}
+                    className="text-[11px] font-semibold px-2.5 py-1 rounded-full bg-grid-blue/25 hover:bg-grid-blue/35 border border-grid-blue/45 text-[#93c5fd] transition"
+                  >
+                    View profile
+                  </Link>
+                )}
                 {avatarUrl && !avatarBusy && (
                   <button
                     type="button"

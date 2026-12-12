@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import {
@@ -473,12 +474,16 @@ export default function CirclePage() {
                   key={friend.id}
                   className="px-4 py-3.5 flex items-center justify-between gap-3"
                 >
-                  <div className="flex items-center gap-3 min-w-0">
+                  <Link
+                    href={`/u/${encodeURIComponent(friend.handle || friend.id)}`}
+                    className="flex items-center gap-3 min-w-0 flex-1 group"
+                  >
                     <MemberAvatar
                       seed={friend.id}
                       name={friend.displayName}
                       avatarUrl={friend.avatarUrl}
                       size="md"
+                      className="group-hover:ring-grid-blue transition"
                     />
                     <UserIdentity
                       userId={friend.id}
@@ -487,7 +492,7 @@ export default function CirclePage() {
                       initialStreak={friend.liveStreak}
                       size="sm"
                     />
-                  </div>
+                  </Link>
 
                   <div className="flex items-center gap-1.5 shrink-0">
                     <button

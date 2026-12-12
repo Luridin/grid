@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { Loader2, Trash2 } from "lucide-react";
 import { AuthGate } from "@/components/AuthGate";
@@ -68,6 +69,7 @@ export default function TimelinePage() {
   const [displayName, setDisplayName] = useState(
     cached?.profile?.display_name ?? ""
   );
+  const [handle, setHandle] = useState(cached?.profile?.handle ?? "");
   const [posts, setPosts] = useState<TimelinePost[]>(cached?.posts ?? []);
   const [deletingPostId, setDeletingPostId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -82,6 +84,7 @@ export default function TimelinePage() {
         setUserId(persisted.userId ?? null);
         setAvatarUrl(persisted.avatarUrl ?? null);
         setDisplayName(persisted.profile?.display_name ?? "");
+        setHandle(persisted.profile?.handle ?? "");
         if (persisted.liveStreaks) {
           hydrateStreaks(persisted.liveStreaks);
         }
@@ -102,6 +105,7 @@ export default function TimelinePage() {
       setUserId(data.userId ?? null);
       setAvatarUrl(data.avatarUrl ?? null);
       setDisplayName(data.profile?.display_name ?? "");
+      setHandle(data.profile?.handle ?? "");
       if (data.liveStreaks) {
         hydrateStreaks(data.liveStreaks);
       }
@@ -152,19 +156,27 @@ export default function TimelinePage() {
   return (
     <div className="flex flex-col">
       <header className="sticky top-0 z-30 bg-background/85 backdrop-blur-xl border-b border-border/70 px-5 pt-safe pb-3 flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2.5 min-w-0">
+        <Link
+          href={
+            handle || userId
+              ? `/u/${encodeURIComponent(handle || userId || "")}`
+              : "/account"
+          }
+          className="flex items-center gap-2.5 min-w-0 group"
+        >
           <MemberAvatar
             seed={userId}
             name={displayName || "Timeline"}
             avatarUrl={avatarUrl}
             size="sm"
+            className="group-hover:ring-grid-blue transition"
           />
           <UserIdentity
             userId={userId}
             name={displayName || "Timeline"}
             size="md"
           />
-        </div>
+        </Link>
         <span className="font-mono text-xs text-muted shrink-0">
           {posts.length} {posts.length === 1 ? "post" : "posts"}
         </span>
@@ -228,22 +240,31 @@ export default function TimelinePage() {
                         key={r.id}
                         className="text-xs leading-relaxed flex items-start gap-2"
                       >
-                        <MemberAvatar
-                          seed={r.authorId}
-                          name={r.authorName}
-                          avatarUrl={r.authorAvatarUrl}
-                          size="xs"
-                          className="mt-0.5"
-                        />
-                        <div className="min-w-0">
-                          <UserIdentity
-                            userId={r.authorId}
+                        <Link
+                          href={`/u/${encodeURIComponent(r.authorId)}`}
+                          className="shrink-0 mt-0.5"
+                        >
+                          <MemberAvatar
+                            seed={r.authorId}
                             name={r.authorName}
-                            initialStreak={r.authorStreak}
+                            avatarUrl={r.authorAvatarUrl}
                             size="xs"
-                            inline
-                            className="mr-1.5"
                           />
+                        </Link>
+                        <div className="min-w-0">
+                          <Link
+                            href={`/u/${encodeURIComponent(r.authorId)}`}
+                            className="hover:underline"
+                          >
+                            <UserIdentity
+                              userId={r.authorId}
+                              name={r.authorName}
+                              initialStreak={r.authorStreak}
+                              size="xs"
+                              inline
+                              className="mr-1.5"
+                            />
+                          </Link>
                           <span className="text-foreground/85">{r.body}</span>
                         </div>
                       </div>

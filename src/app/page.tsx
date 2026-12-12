@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import {
@@ -728,12 +729,16 @@ export default function FeedPage() {
                     >
                       {/* Author Header */}
                       <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-2.5 min-w-0">
+                        <Link
+                          href={`/u/${encodeURIComponent(activePost.authorHandle || activePost.authorId)}`}
+                          className="flex items-center gap-2.5 min-w-0 group"
+                        >
                           <MemberAvatar
                             seed={activePost.authorId}
                             name={activePost.authorName}
                             avatarUrl={activePost.authorAvatarUrl}
                             size="sm"
+                            className="group-hover:ring-grid-blue transition"
                           />
                           <div className="min-w-0">
                             <div className="flex items-center gap-1.5">
@@ -759,7 +764,7 @@ export default function FeedPage() {
                               {formatRelativeTime(activePost.createdAt)}
                             </p>
                           </div>
-                        </div>
+                        </Link>
 
                         {activePost.isMine && (
                           <button
@@ -843,22 +848,52 @@ export default function FeedPage() {
                             className="text-xs leading-relaxed flex items-start justify-between gap-2 py-1"
                           >
                             <div className="flex items-start gap-2 min-w-0">
-                              <MemberAvatar
-                                seed={reply.authorId}
-                                name={reply.authorName}
-                                avatarUrl={reply.authorAvatarUrl}
-                                size="xs"
-                                className="mt-0.5"
-                              />
-                              <div className="min-w-0">
-                                <UserIdentity
-                                  userId={reply.authorId}
+                              {reply.authorId ? (
+                                <Link
+                                  href={`/u/${encodeURIComponent(reply.authorId)}`}
+                                  className="shrink-0 mt-0.5"
+                                >
+                                  <MemberAvatar
+                                    seed={reply.authorId}
+                                    name={reply.authorName}
+                                    avatarUrl={reply.authorAvatarUrl}
+                                    size="xs"
+                                  />
+                                </Link>
+                              ) : (
+                                <MemberAvatar
+                                  seed={reply.authorId}
                                   name={reply.authorName}
-                                  initialStreak={reply.authorStreak}
+                                  avatarUrl={reply.authorAvatarUrl}
                                   size="xs"
-                                  inline
-                                  className="mr-1.5"
+                                  className="mt-0.5"
                                 />
+                              )}
+                              <div className="min-w-0">
+                                {reply.authorId ? (
+                                  <Link
+                                    href={`/u/${encodeURIComponent(reply.authorId)}`}
+                                    className="hover:underline"
+                                  >
+                                    <UserIdentity
+                                      userId={reply.authorId}
+                                      name={reply.authorName}
+                                      initialStreak={reply.authorStreak}
+                                      size="xs"
+                                      inline
+                                      className="mr-1.5"
+                                    />
+                                  </Link>
+                                ) : (
+                                  <UserIdentity
+                                    userId={reply.authorId}
+                                    name={reply.authorName}
+                                    initialStreak={reply.authorStreak}
+                                    size="xs"
+                                    inline
+                                    className="mr-1.5"
+                                  />
+                                )}
                                 <span className="text-foreground/90">
                                   {reply.body}
                                 </span>

@@ -4,64 +4,10 @@ import { useEffect, useState } from "react";
 import { Loader2, ShieldCheck } from "lucide-react";
 import { ActivityIcon } from "@/components/ActivityFormModal";
 import { getCached, setCached } from "@/lib/client-cache";
+import type { MemberAnalyticsData } from "@/lib/member-analytics";
 
-type HeatmapCell = {
-  date: string;
-  dow: number;
-  dueCount: number;
-  completedCount: number;
-  xpEarned: number;
-  status:
-    | "COMPLETED"
-    | "RECOVERED"
-    | "PARTIAL"
-    | "REST_DAY"
-    | "MISSED"
-    | "PENDING";
-};
-
-type WeeklyPoint = {
-  label: string;
-  completed: number;
-  xp: number;
-};
-
-type ActivityStat = {
-  id: string;
-  activityType: string;
-  title: string;
-  tier: "CORE" | "BONUS";
-  active: boolean;
-  trackingMethod: string;
-  dailyTarget: number | null;
-  targetUnit: string | null;
-  totalCompletedDays: number;
-  currentStreak: number;
-  scheduled30d: number;
-  completed30d: number;
-  consistency30d: number;
-  totalMinutes: number;
-  avgMinutes: number;
-  totalAmount: number;
-  avgAmount: number;
-};
-
-type AnalyticsPayload = {
+type AnalyticsPayload = MemberAnalyticsData & {
   authenticated: boolean;
-  overview: {
-    currentStreak: number;
-    bestStreak: number;
-    totalXp: number;
-    streakState: string;
-    totalSessionsCompleted: number;
-    totalActiveDays: number;
-    totalActiveMinutes: number;
-    consistency30d: number;
-    activeActivitiesCount: number;
-  };
-  heatmap28d: HeatmapCell[];
-  weeklyTrend: WeeklyPoint[];
-  activityBreakdown: ActivityStat[];
 };
 
 function formatDurationTotal(minutes: number) {
@@ -71,55 +17,13 @@ function formatDurationTotal(minutes: number) {
   return mins > 0 ? `${hrs}h ${mins}m` : `${hrs}h`;
 }
 
-export function PersonalAnalyticsPanel({
-  localDate,
-  refreshKey,
+export function AnalyticsView({
+  data,
+  emptyMessage = "No sessions logged yet.",
 }: {
-  localDate: string;
-  refreshKey: number;
+  data: MemberAnalyticsData;
+  emptyMessage?: string;
 }) {
-  const cached = getCached<AnalyticsPayload>("analytics");
-  const [loading, setLoading] = useState(!cached);
-  const [data, setData] = useState<AnalyticsPayload | null>(cached ?? null);
-
-  useEffect(() => {
-    if (!localDate) return;
-    let active = true;
-    fetch(`/api/analytics?date=${encodeURIComponent(localDate)}`, {
-      cache: "no-store",
-    })
-      .then((res) => res.json() as Promise<AnalyticsPayload>)
-      .then((json) => {
-        if (active && json.authenticated) {
-          setCached("analytics", json);
-          setData(json);
-        }
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [localDate, refreshKey]);
-
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center py-20 text-xs text-muted gap-2">
-        <Loader2 className="w-4 h-4 animate-spin text-grid-blue" />
-        Loading analytics...
-      </div>
-    );
-  }
-
-  if (!data) {
-    return (
-      <div className="club-panel p-8 text-center text-xs text-muted">
-        Log your first session to unlock telemetry.
-      </div>
-    );
-  }
-
   const { overview, heatmap28d, weeklyTrend, activityBreakdown } = data;
   const maxWeeklyCompleted = Math.max(
     1,
@@ -283,7 +187,7 @@ export function PersonalAnalyticsPanel({
           By Activity
         </p>
         {activityBreakdown.length === 0 ? (
-          <p className="text-xs text-muted px-1">No activities logged yet.</p>
+          <p className="text-xs text-muted px-1">{emptyMessage}</p>
         ) : (
           <div className="club-panel divide-y divide-border overflow-hidden">
             {activityBreakdown.map((item) => {
@@ -330,5 +234,62 @@ export function PersonalAnalyticsPanel({
         )}
       </section>
     </div>
+  );
+}
+
+export function PersonalAnalyticsPanel({
+  localDate,
+  refreshKey,
+}: {
+  localDate: string;
+  refreshKey: number;
+}) {
+  const cached = getCached<AnalyticsPayload>("analytics");
+  const [loading, setLoading] = useState(!cached);
+  const [data, setData] = useState<AnalyticsPayload | null>(cached ?? null);
+
+  useEffect(() => {
+    if (!localDate) return;
+    let active = true;
+    fetch(`/api/analytics?date=${encodeURIComponent(localDate)}`, {
+      cache: "no-store",
+    })
+      .then((res) => res.json() as Promise<AnalyticsPayload>)
+      .then((json) => {
+        if (active && json.authenticated) {
+          setCached("analytics", json);
+          setData(json);
+        }
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [localDate, refreshKey]);
+
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center py-20 text-xs text-muted gap-2">
+        <Loader2 className="w-4 h-4 animate-spin text-grid-blue" />
+        Loading analytics...
+      </div>
+    );
+  }
+
+  if (!data) {
+    return (
+      <div className="club-panel p-8 text-center text-xs text-muted">
+        Log your first session to unlock telemetry.
+      </div>
+    );
+  }
+
+  return (
+    <AnalyticsView
+      data={data}
+      emptyMessage="No activities logged yet."
+    />
   );
 }
