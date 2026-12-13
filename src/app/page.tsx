@@ -604,7 +604,6 @@ export default function FeedPage() {
   const isCaughtUpCard = posts.length > 0 && currentIndex >= posts.length;
   const activePost = !isCaughtUpCard ? posts[currentIndex] : null;
   const hasCardBehind = posts.length > 0 && currentIndex < posts.length;
-  const remainingUpdates = Math.max(0, posts.length - currentIndex);
   const isHighlightCard = activePost
     ? isMilestoneOrHighlight(activePost.caption)
     : false;
@@ -616,42 +615,22 @@ export default function FeedPage() {
     >
       {/* Crisp Wordmark Header */}
       <header className="sticky top-0 z-30 bg-background/85 backdrop-blur-xl border-b border-border/70 px-5 pt-safe pb-3 flex items-center justify-between gap-3">
-        <div className="flex items-center gap-2.5">
-          <div className="flex items-center gap-1.5">
-            <GridLogo className="w-[18px] h-6 text-foreground" />
-            <h1 className="text-xl font-bold tracking-[-0.04em]">GRID</h1>
-          </div>
-          <button
-            type="button"
-            onClick={() => void loadFeed()}
-            title="Refresh feed"
-            className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-mono font-semibold transition ${
-              remainingUpdates > 0
-                ? "bg-grid-blue-soft text-grid-blue"
-                : "bg-surface-muted text-muted"
-            }`}
-          >
-            {remainingUpdates > 0 && (
-              <span className="w-1.5 h-1.5 rounded-full bg-grid-blue" />
-            )}
-            {remainingUpdates}
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={() => void loadFeed()}
+          aria-label="Grid Home"
+          className="flex items-center gap-1.5 active:opacity-80 transition"
+        >
+          <GridLogo className="w-[18px] h-6 text-foreground" />
+          <h1 className="text-xl font-bold tracking-[-0.04em]">GRID</h1>
+        </button>
 
         <div className="flex items-center gap-2">
           <ActivityBellButton />
-          <button
-            type="button"
-            onClick={() => setComposerOpen(true)}
-            className="duo-btn-dark inline-flex items-center gap-1 text-xs px-3.5 py-1.5"
-          >
-            <Plus className="w-3.5 h-3.5" strokeWidth={2.75} />
-            Post
-          </button>
         </div>
       </header>
 
-      <div className="flex-1 flex flex-col px-4 pt-4 pb-4 gap-3">
+      <div className="flex-1 flex flex-col px-4 pt-4 pb-20 gap-3">
         {feedError && (
           <p className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-xl p-3">
             {feedError}
@@ -717,7 +696,7 @@ export default function FeedPage() {
                 activePost && (
                   <article
                     key={activePost.id}
-                    className="bg-surface border border-border rounded-3xl overflow-hidden flex flex-col min-h-[460px] max-h-[calc(100dvh-170px)] shadow-[0_14px_34px_rgba(11,13,17,0.1)]"
+                    className="bg-surface border border-border rounded-3xl overflow-hidden flex flex-col min-h-[420px] max-h-[calc(100dvh-226px)] shadow-[0_14px_34px_rgba(11,13,17,0.1)]"
                   >
                     {/* Expressive Moment Hero Canvas */}
                     <div
@@ -943,6 +922,28 @@ export default function FeedPage() {
           </div>
         )}
       </div>
+
+      {/* Floating Post Action Button just above the bottom 3-tab dock */}
+      <AnimatePresence>
+        {!composerOpen && (
+          <motion.div
+            initial={{ opacity: 0, y: 12, scale: 0.94 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 12, scale: 0.94 }}
+            transition={{ type: "spring", stiffness: 400, damping: 26 }}
+            className="fixed bottom-[82px] left-1/2 -translate-x-1/2 z-30 pointer-events-none"
+          >
+            <button
+              type="button"
+              onClick={() => setComposerOpen(true)}
+              className="pointer-events-auto duo-btn-blue inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full text-sm shadow-[0_10px_28px_rgba(37,99,235,0.4)]"
+            >
+              <Plus className="w-4 h-4" strokeWidth={2.75} />
+              Post
+            </button>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Spring Post Composer Sheet */}
       <AnimatePresence>
