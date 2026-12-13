@@ -7,15 +7,18 @@ import {
   BookOpen,
   Camera,
   ChevronDown,
+  ChevronRight,
   Compass,
   Download,
   Loader2,
+  Lock,
   LogOut,
   Monitor,
   Moon,
   Play,
   Sun,
   Trash2,
+  UserPen,
   Volume2,
   VolumeX,
   X,
@@ -48,6 +51,7 @@ export function splitDisplayName(displayName: string): {
 export function SettingsSheet({
   open,
   onClose,
+  onOpenEditProfile,
   theme,
   onThemeSelect,
   soundMuted,
@@ -68,6 +72,7 @@ export function SettingsSheet({
 }: {
   open: boolean;
   onClose: () => void;
+  onOpenEditProfile: () => void;
   theme: ThemePreference;
   onThemeSelect: (next: ThemePreference) => void;
   soundMuted: boolean;
@@ -121,6 +126,37 @@ export function SettingsSheet({
             </div>
 
             <div className="flex-1 overflow-y-auto px-4 py-4 space-y-5">
+              {/* Profile */}
+              <section className="space-y-2">
+                <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted px-1">
+                  Profile
+                </p>
+
+                <div className="club-panel overflow-hidden">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      onOpenEditProfile();
+                    }}
+                    className="w-full px-4 py-3.5 flex items-center justify-between gap-3 hover:bg-surface-muted/50 transition"
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <UserPen className="w-4 h-4 text-grid-blue shrink-0" />
+                      <div className="min-w-0 text-left">
+                        <span className="text-sm font-semibold block">
+                          Edit profile
+                        </span>
+                        <span className="text-[11px] text-muted block">
+                          Photo, name, username, status &amp; email
+                        </span>
+                      </div>
+                    </div>
+                    <ChevronRight className="w-4 h-4 text-muted shrink-0" />
+                  </button>
+                </div>
+              </section>
+
               {/* Preferences */}
               <section className="space-y-2">
                 <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted px-1">
@@ -415,6 +451,7 @@ export function EditProfileSheet({
   open,
   onClose,
   userId,
+  email,
   avatarUrl,
   avatarBusy,
   avatarError,
@@ -422,11 +459,13 @@ export function EditProfileSheet({
   onRemoveAvatar,
   initialDisplayName,
   initialHandle,
+  initialStatusText,
   onSaved,
 }: {
   open: boolean;
   onClose: () => void;
   userId: string | null;
+  email: string;
   avatarUrl: string | null;
   avatarBusy: boolean;
   avatarError: string | null;
@@ -434,13 +473,19 @@ export function EditProfileSheet({
   onRemoveAvatar: () => void;
   initialDisplayName: string;
   initialHandle: string;
-  onSaved: (next: { displayName: string; handle: string }) => void;
+  initialStatusText: string;
+  onSaved: (next: {
+    displayName: string;
+    handle: string;
+    statusText: string;
+  }) => void;
 }) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const split = splitDisplayName(initialDisplayName);
   const [firstName, setFirstName] = useState(split.firstName);
   const [lastName, setLastName] = useState(split.lastName);
   const [username, setUsername] = useState(initialHandle);
+  const [statusText, setStatusText] = useState(initialStatusText);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
 
@@ -457,12 +502,14 @@ export function EditProfileSheet({
           firstName,
           lastName,
           handle: username,
+          statusText,
         }),
       });
 
       const data = (await res.json()) as {
         ok?: boolean;
         error?: string;
+        statusText?: string;
         profile?: { display_name: string; handle: string };
       };
 
@@ -476,6 +523,7 @@ export function EditProfileSheet({
           data.profile?.display_name ??
           [firstName.trim(), lastName.trim()].filter(Boolean).join(" "),
         handle: data.profile?.handle ?? username.trim().toLowerCase(),
+        statusText: data.statusText ?? statusText.trim(),
       });
       onClose();
     } catch {
@@ -638,6 +686,44 @@ export function EditProfileSheet({
                     className="flex-1 bg-transparent font-mono text-sm focus:outline-none"
                   />
                 </div>
+              </label>
+
+              <label className="block space-y-1">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-semibold uppercase tracking-wider text-muted">
+                    Status
+                  </span>
+                  <span className="font-mono text-[10px] text-muted tabular-nums">
+                    {statusText.length}/200
+                  </span>
+                </div>
+                <textarea
+                  rows={3}
+                  maxLength={200}
+                  value={statusText}
+                  onChange={(e) => setStatusText(e.target.value.slice(0, 200))}
+                  placeholder="Add a short status or current focus..."
+                  className="w-full rounded-xl border border-border bg-background px-3.5 py-2.5 text-sm resize-none focus:outline-none focus:border-grid-blue"
+                />
+              </label>
+
+              <label className="block space-y-1">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-semibold uppercase tracking-wider text-muted">
+                    Email
+                  </span>
+                  <span className="inline-flex items-center gap-1 text-[10px] text-muted">
+                    <Lock className="w-2.5 h-2.5" />
+                    Read-only
+                  </span>
+                </div>
+                <input
+                  type="email"
+                  value={email}
+                  readOnly
+                  disabled
+                  className="w-full rounded-xl border border-border/70 bg-surface-muted/70 px-3.5 py-2.5 text-sm font-mono text-muted cursor-not-allowed"
+                />
               </label>
             </div>
 

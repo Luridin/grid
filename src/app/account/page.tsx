@@ -11,14 +11,12 @@ import {
 } from "react";
 import { motion } from "framer-motion";
 import {
+  BarChart3,
   Check,
-  Copy,
-  Handshake,
   Loader2,
+  Pencil,
   Settings,
-  ShieldBan,
   Trash2,
-  UserPlus,
   X,
 } from "lucide-react";
 import { AuthGate } from "@/components/AuthGate";
@@ -36,10 +34,10 @@ import {
   MemberAvatar,
   setLocalAvatarOverride,
 } from "@/components/MemberAvatar";
-import { CircleNavIcon, TimelineNavIcon } from "@/components/NavIcons";
+import { TimelineNavIcon } from "@/components/NavIcons";
+import { PersonalAnalyticsPanel } from "@/components/PersonalAnalyticsPanel";
 import {
   EditProfileSheet,
-  IntroduceFriendsModal,
   SettingsSheet,
 } from "@/components/ProfileModals";
 import {
@@ -68,6 +66,7 @@ type AccountPayload = {
   userId?: string;
   email?: string;
   avatarUrl?: string | null;
+  statusText?: string;
   liveStreak?: LiveStreakBadgeData;
   profile?: {
     display_name: string;
@@ -110,44 +109,21 @@ type TimelinePayload = {
   posts?: TimelinePost[];
 };
 
-type InviteRow = {
-  id: string;
-  code: string;
-  status: "reserved" | "redeemed" | "revoked" | "expired";
-  created_at: string;
-  redeemed_at: string | null;
-};
-
-type FriendRow = {
-  id: string;
-  displayName: string;
-  handle: string;
-  avatarUrl?: string | null;
-  nudgeOptIn: boolean;
-  liveStreak?: LiveStreakBadgeData;
-};
-
-type PendingIntro = {
-  id: string;
-  otherUserId: string;
-  otherName: string;
-  otherHandle: string;
-  otherAvatarUrl?: string | null;
-  introducerName: string | null;
-  iAccepted: boolean;
-  createdAt: string;
-};
-
 type CirclePayload = {
   authenticated: boolean;
-  freeInvitesRemaining?: number;
-  invites?: InviteRow[];
-  friends?: FriendRow[];
-  pendingIntroductions?: PendingIntro[];
-  liveStreaks?: Record<string, LiveStreakBadgeData>;
+  friends?: { id: string }[];
+  pendingIntroductions?: { id: string }[];
 };
 
 const emptySubscribe = () => () => {};
+
+function getLocalIsoDate() {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, "0");
+  const d = String(now.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
 
 function urlBase64ToUint8Array(base64String: string) {
   const padding = "=".repeat((4 - (base64String.length % 4)) % 4);
@@ -198,13 +174,19 @@ function ProfilePageContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const requestedTab =
-    searchParams.get("tab") === "circle" ? "circle" : "timeline";
-  const [tabOverride, setTabOverride] = useState<"timeline" | "circle" | null>(
-    null
-  );
+    searchParams.get("tab") === "analytics" ? "analytics" : "timeline";
+  const [tabOverride, setTabOverride] = useState<
+    "timeline" | "analytics" | null
+  >(null);
   const activeTab = tabOverride ?? requestedTab;
 
   const { hydrateStreaks, setLiveStreak } = useLiveStreaks();
+
+  const localDate = useSyncExternalStore(
+    emptySubscribe,
+    getLocalIsoDate,
+    () => ""
+  );
 
   const initialTheme = useSyncExternalStore(
     emptySubscribe,
@@ -224,7 +206,6 @@ function ProfilePageContent() {
   const [mutedOverride, setMutedOverride] = useState<boolean | null>(null);
   const soundMuted = mutedOverride ?? initialMuted;
 
-  // Cached initial snapshots for 0ms renders
   const cachedAccount = getCached<AccountPayload>("account");
   const cachedTimeline = getCached<TimelinePayload>("timeline");
   const cachedCircle = getCached<CirclePayload>("circle");
@@ -247,6 +228,12 @@ function ProfilePageContent() {
     cachedAccount?.profile?.display_name ?? ""
   );
   const [handle, setHandle] = useState(cachedAccount?.profile?.handle ?? "");
+  const [statusText, setStatusText] = useState(cachedAccount?.statusText ?? "");
+  const [editingStatus, setEditingStatus] = useState(false);
+  const [statusDraft, setStatusDraft] = useState("");
+  const [savingStatus, setSavingStatus] = useState(false);
+  const [statusError, setStatusError] = useState<string | null>(null);
+
   const [quietStart, setQuietStart] = useState(
     (cachedAccount?.profile?.quiet_hours_start ?? "22:00").slice(0, 5)
   );
@@ -257,38 +244,24 @@ function ProfilePageContent() {
     cachedAccount?.profile?.notifications_enabled ?? true
   );
 
-  // Timeline state
   const [posts, setPosts] = useState<TimelinePost[]>(
     cachedTimeline?.posts ?? []
   );
   const [deletingPostId, setDeletingPostId] = useState<string | null>(null);
   const [timelineError, setTimelineError] = useState<string | null>(null);
 
-  // Circle state
-  const [remainingInvites, setRemainingInvites] = useState(
-    cachedCircle?.freeInvitesRemaining ?? 50
+  const [friendsCount, setFriendsCount] = useState(
+    cachedCircle?.friends?.length ?? 0
   );
-  const [invites, setInvites] = useState<InviteRow[]>(
-    cachedCircle?.invites ?? []
+  const [pendingIntroCount, setPendingIntroCount] = useState(
+    cachedCircle?.pendingIntroductions?.length ?? 0
   );
-  const [friends, setFriends] = useState<FriendRow[]>(
-    cachedCircle?.friends ?? []
-  );
-  const [pendingIntros, setPendingIntros] = useState<PendingIntro[]>(
-    cachedCircle?.pendingIntroductions ?? []
-  );
-  const [creatingInvite, setCreatingInvite] = useState(false);
-  const [copiedCode, setCopiedCode] = useState<string | null>(null);
-  const [circleError, setCircleError] = useState<string | null>(null);
-  const [circleNotice, setCircleNotice] = useState<string | null>(null);
-  const [respondingId, setRespondingId] = useState<string | null>(null);
 
   // Modals / Drawers
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
-  const [introOpen, setIntroOpen] = useState(false);
 
-  // Settings / Edit action states
+  // Settings / Edit states
   const [avatarBusy, setAvatarBusy] = useState(false);
   const [avatarError, setAvatarError] = useState<string | null>(null);
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
@@ -299,20 +272,6 @@ function ProfilePageContent() {
   const [deleting, setDeleting] = useState(false);
 
   const live = useLiveStreak(userId, initialStreak);
-
-  const loadCircleOnly = useCallback(async () => {
-    const res = await fetch("/api/circle", { cache: "no-store" });
-    const data = (await res.json()) as CirclePayload;
-    if (!data.authenticated) return;
-    setCached("circle", data);
-    setRemainingInvites(data.freeInvitesRemaining ?? 0);
-    setInvites(data.invites ?? []);
-    setFriends(data.friends ?? []);
-    setPendingIntros(data.pendingIntroductions ?? []);
-    if (data.liveStreaks) {
-      hydrateStreaks(data.liveStreaks);
-    }
-  }, [hydrateStreaks]);
 
   const loadAll = useCallback(async () => {
     try {
@@ -330,6 +289,7 @@ function ProfilePageContent() {
         setUserId(persistedAcc.userId ?? null);
         setEmail(persistedAcc.email ?? "");
         setAvatarUrl(persistedAcc.avatarUrl ?? null);
+        setStatusText(persistedAcc.statusText ?? "");
         if (persistedAcc.userId && persistedAcc.liveStreak) {
           setInitialStreak(persistedAcc.liveStreak);
           setLiveStreak(persistedAcc.userId, persistedAcc.liveStreak);
@@ -351,10 +311,8 @@ function ProfilePageContent() {
         setPosts(persistedTime.posts ?? []);
       }
       if (persistedCirc?.authenticated) {
-        setRemainingInvites(persistedCirc.freeInvitesRemaining ?? 0);
-        setInvites(persistedCirc.invites ?? []);
-        setFriends(persistedCirc.friends ?? []);
-        setPendingIntros(persistedCirc.pendingIntroductions ?? []);
+        setFriendsCount(persistedCirc.friends?.length ?? 0);
+        setPendingIntroCount(persistedCirc.pendingIntroductions?.length ?? 0);
       }
 
       const [accRes, timeRes, circRes] = await Promise.all([
@@ -381,6 +339,7 @@ function ProfilePageContent() {
       setUserId(accData.userId ?? null);
       setEmail(accData.email ?? "");
       setAvatarUrl(accData.avatarUrl ?? null);
+      setStatusText(accData.statusText ?? "");
       if (accData.userId && accData.liveStreak) {
         setInitialStreak(accData.liveStreak);
         setLiveStreak(accData.userId, accData.liveStreak);
@@ -405,13 +364,8 @@ function ProfilePageContent() {
 
       if (circData.authenticated) {
         setCached("circle", circData);
-        setRemainingInvites(circData.freeInvitesRemaining ?? 0);
-        setInvites(circData.invites ?? []);
-        setFriends(circData.friends ?? []);
-        setPendingIntros(circData.pendingIntroductions ?? []);
-        if (circData.liveStreaks) {
-          hydrateStreaks(circData.liveStreaks);
-        }
+        setFriendsCount(circData.friends?.length ?? 0);
+        setPendingIntroCount(circData.pendingIntroductions?.length ?? 0);
       }
     } finally {
       setLoading(false);
@@ -429,6 +383,36 @@ function ProfilePageContent() {
     mq.addEventListener("change", onChange);
     return () => mq.removeEventListener("change", onChange);
   }, [theme]);
+
+  // --- Inline Status Save ---
+  async function handleSaveStatus() {
+    setStatusError(null);
+    setSavingStatus(true);
+    const trimmed = statusDraft.trim().slice(0, 200);
+    try {
+      const res = await fetch("/api/account", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ statusText: trimmed }),
+      });
+      const data = (await res.json()) as {
+        ok?: boolean;
+        error?: string;
+        statusText?: string;
+      };
+      if (!res.ok) {
+        setStatusError(data.error || "Could not save status.");
+        return;
+      }
+      setStatusText(data.statusText ?? trimmed);
+      setEditingStatus(false);
+      deleteCached(["account"]);
+    } catch {
+      setStatusError("Network error while saving status.");
+    } finally {
+      setSavingStatus(false);
+    }
+  }
 
   // --- Settings handlers ---
   function handleThemeSelect(next: ThemePreference) {
@@ -504,7 +488,7 @@ function ProfilePageContent() {
     }
   }
 
-  // --- Avatar / Edit profile handlers ---
+  // --- Avatar handlers ---
   async function handleAvatarChange(
     e: React.ChangeEvent<HTMLInputElement>
   ) {
@@ -586,7 +570,7 @@ function ProfilePageContent() {
     }
   }
 
-  // --- Timeline handlers ---
+  // --- Timeline delete ---
   async function handleDeletePost(postId: string) {
     const confirmed = window.confirm("Delete this post?");
     if (!confirmed) return;
@@ -607,85 +591,6 @@ function ProfilePageContent() {
     } finally {
       setDeletingPostId(null);
     }
-  }
-
-  // --- Circle handlers ---
-  async function createInvite() {
-    setCircleError(null);
-    setCreatingInvite(true);
-    try {
-      const res = await fetch("/api/invites", { method: "POST" });
-      const data = (await res.json()) as { error?: string };
-      if (!res.ok) {
-        setCircleError(data.error || "Could not create invite.");
-      } else {
-        await loadCircleOnly();
-      }
-    } finally {
-      setCreatingInvite(false);
-    }
-  }
-
-  async function revokeInvite(inviteId: string) {
-    setCircleError(null);
-    const res = await fetch(`/api/invites/${inviteId}`, { method: "DELETE" });
-    if (res.ok) await loadCircleOnly();
-  }
-
-  async function copyLink(code: string) {
-    const origin =
-      typeof window !== "undefined" ? window.location.origin : "";
-    const url = `${origin}/invite/${code}`;
-    try {
-      await navigator.clipboard.writeText(url);
-    } finally {
-      setCopiedCode(code);
-      setTimeout(() => setCopiedCode(null), 2000);
-    }
-  }
-
-  async function respondToIntro(
-    otherUserId: string,
-    action: "accept" | "decline"
-  ) {
-    setRespondingId(otherUserId);
-    try {
-      const res = await fetch(`/api/connections/${otherUserId}/respond`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action }),
-      });
-      if (res.ok) await loadCircleOnly();
-    } finally {
-      setRespondingId(null);
-    }
-  }
-
-  async function toggleNudge(friend: FriendRow) {
-    const nextEnabled = !friend.nudgeOptIn;
-    setFriends((prev) =>
-      prev.map((f) =>
-        f.id === friend.id ? { ...f, nudgeOptIn: nextEnabled } : f
-      )
-    );
-    const res = await fetch("/api/nudge-permissions", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ friendId: friend.id, enabled: nextEnabled }),
-    });
-    if (!res.ok) await loadCircleOnly();
-  }
-
-  async function blockFriend(friend: FriendRow) {
-    const confirmed = window.confirm(
-      `Block ${friend.displayName}? They will lose access to your posts and live streak.`
-    );
-    if (!confirmed) return;
-
-    const res = await fetch(`/api/connections/${friend.id}`, {
-      method: "PATCH",
-    });
-    if (res.ok) await loadCircleOnly();
   }
 
   async function handleLogout() {
@@ -734,54 +639,34 @@ function ProfilePageContent() {
     return <AuthGate />;
   }
 
-  const pendingInvites = invites.filter((i) => i.status === "reserved");
-  const redeemedCount = invites.filter((i) => i.status === "redeemed").length;
-
   return (
     <div className="flex flex-col">
-      {/* Instagram-Style Top Bar: @handle + Settings icon */}
+      {/* Clean Top Bar: Profile title + Settings button with text */}
       <header className="sticky top-0 z-30 bg-background/85 backdrop-blur-xl border-b border-border/70 px-5 pt-safe pb-3 flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2 min-w-0">
-          <h1 className="text-lg font-bold tracking-[-0.03em] truncate">
-            {handle ? `@${handle}` : "Profile"}
-          </h1>
-          <StreakPill
-            streak={live.currentStreak}
-            todayStatus={live.todayStatus}
-            size="sm"
-          />
-        </div>
+        <h1 className="text-xl font-bold tracking-[-0.03em]">Profile</h1>
 
         <button
           type="button"
           onClick={() => setSettingsOpen(true)}
-          aria-label="Settings"
-          title="Settings"
-          className="w-9 h-9 rounded-full border border-border bg-surface text-foreground flex items-center justify-center hover:border-grid-blue/50 active:scale-95 transition shrink-0"
+          className="inline-flex items-center gap-1.5 rounded-full border border-border bg-surface px-3 py-1.5 text-xs font-semibold text-foreground hover:border-grid-blue/50 active:scale-95 transition shrink-0"
         >
-          <Settings className="w-4 h-4" />
+          <Settings className="w-3.5 h-3.5 text-grid-blue" />
+          <span>Settings</span>
         </button>
       </header>
 
       {/* Instagram-Style Profile Hero */}
-      <section className="px-5 pt-5 pb-4 space-y-4">
+      <section className="px-5 pt-5 pb-4 space-y-3.5">
         <div className="flex items-center gap-5">
-          <button
-            type="button"
-            onClick={() => setEditOpen(true)}
-            aria-label="Edit profile"
-            className="shrink-0 rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-grid-blue"
-          >
-            <MemberAvatar
-              seed={userId}
-              name={displayName || "Member"}
-              avatarUrl={avatarUrl}
-              size="lg"
-              className="w-20 h-20 text-xl ring-2 ring-border"
-            />
-          </button>
+          <MemberAvatar
+            seed={userId}
+            name={displayName || "Member"}
+            avatarUrl={avatarUrl}
+            size="lg"
+            className="w-20 h-20 text-xl ring-2 ring-border"
+          />
 
-          {/* 3-Column Stats (Posts · Circle · Streak) */}
+          {/* 3-Column Stats: Posts · Circle (links to /circle) · Streak */}
           <div className="flex-1 grid grid-cols-3 text-center">
             <button
               type="button"
@@ -793,16 +678,22 @@ function ProfilePageContent() {
               </p>
               <p className="text-[11px] text-muted mt-1">Posts</p>
             </button>
-            <button
-              type="button"
-              onClick={() => setTabOverride("circle")}
-              className="py-1 rounded-xl hover:bg-surface-muted/60 transition"
+
+            <Link
+              href="/circle"
+              className="relative py-1 rounded-xl hover:bg-surface-muted/60 transition block"
             >
               <p className="font-mono text-lg font-bold leading-none text-foreground">
-                {friends.length}
+                {friendsCount}
               </p>
-              <p className="text-[11px] text-muted mt-1">Circle</p>
-            </button>
+              <p className="text-[11px] text-muted mt-1 inline-flex items-center gap-1">
+                <span>Circle</span>
+                {pendingIntroCount > 0 && (
+                  <span className="w-1.5 h-1.5 rounded-full bg-grid-blue inline-block" />
+                )}
+              </p>
+            </Link>
+
             <Link
               href="/today"
               className="py-1 rounded-xl hover:bg-surface-muted/60 transition block"
@@ -815,57 +706,126 @@ function ProfilePageContent() {
           </div>
         </div>
 
-        {/* Name & Bio Meta */}
+        {/* Name + Live Streak Pill + @handle directly below */}
         <div className="space-y-0.5">
-          <p className="text-[15px] font-bold tracking-tight text-foreground">
-            {displayName || "Member"}
-          </p>
-          <p className="text-xs text-muted font-mono truncate">{email}</p>
+          <div className="flex items-center gap-2">
+            <p className="text-base font-bold tracking-tight text-foreground truncate">
+              {displayName || "Member"}
+            </p>
+            <StreakPill
+              streak={live.currentStreak}
+              todayStatus={live.todayStatus}
+              size="sm"
+            />
+          </div>
+          {handle && (
+            <p className="text-xs font-mono text-muted">@{handle}</p>
+          )}
         </div>
 
-        {/* Instagram-Style 2-Button Action Row */}
-        <div className="grid grid-cols-2 gap-2">
-          <button
-            type="button"
-            onClick={() => setEditOpen(true)}
-            className="duo-btn-outline py-2 text-xs text-center"
-          >
-            Edit profile
-          </button>
-          <Link
-            href={
-              handle || userId
-                ? `/u/${encodeURIComponent(handle || userId || "")}`
-                : "/today"
-            }
-            className="duo-btn-outline py-2 text-xs text-center"
-          >
-            View full stats
-          </Link>
+        {/* Editable Custom Status (max 200 chars) */}
+        <div className="pt-0.5">
+          {editingStatus ? (
+            <div className="rounded-2xl border border-grid-blue/40 bg-surface p-3 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-muted">
+                  Status
+                </span>
+                <span className="font-mono text-[10px] text-muted tabular-nums">
+                  {statusDraft.length}/200
+                </span>
+              </div>
+              <textarea
+                rows={3}
+                maxLength={200}
+                autoFocus
+                value={statusDraft}
+                onChange={(e) => setStatusDraft(e.target.value.slice(0, 200))}
+                placeholder="What are you focused on right now?"
+                className="w-full bg-transparent text-xs leading-relaxed text-foreground placeholder:text-muted resize-none focus:outline-none"
+              />
+              {statusError && (
+                <p className="text-[11px] text-red-600 dark:text-red-400">
+                  {statusError}
+                </p>
+              )}
+              <div className="flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  disabled={savingStatus}
+                  onClick={() => {
+                    setEditingStatus(false);
+                    setStatusError(null);
+                  }}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium text-muted hover:text-foreground transition"
+                >
+                  <X className="w-3 h-3" />
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={savingStatus}
+                  onClick={() => void handleSaveStatus()}
+                  className="duo-btn-blue px-3 py-1 text-xs inline-flex items-center gap-1 disabled:opacity-50"
+                >
+                  {savingStatus ? (
+                    <Loader2 className="w-3 h-3 animate-spin" />
+                  ) : (
+                    <Check className="w-3 h-3" />
+                  )}
+                  Save
+                </button>
+              </div>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => {
+                setStatusDraft(statusText);
+                setStatusError(null);
+                setEditingStatus(true);
+              }}
+              className="w-full text-left group rounded-2xl border border-border/80 bg-surface/70 hover:border-grid-blue/40 px-3.5 py-2.5 flex items-start justify-between gap-2.5 transition"
+            >
+              <div className="min-w-0 space-y-0.5">
+                <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-muted">
+                  Status
+                </p>
+                {statusText ? (
+                  <p className="text-xs text-foreground leading-relaxed whitespace-pre-wrap break-words">
+                    {statusText}
+                  </p>
+                ) : (
+                  <p className="text-xs text-muted">
+                    Add a status (up to 200 characters)...
+                  </p>
+                )}
+              </div>
+              <Pencil className="w-3.5 h-3.5 text-muted group-hover:text-grid-blue shrink-0 mt-0.5 transition" />
+            </button>
+          )}
         </div>
       </section>
 
-      {/* Instagram-Style Underline Sub-Tabs: Timeline | Circle */}
+      {/* 2-Tab Underline Row: Timeline & Analytics only */}
       <div className="border-y border-border bg-surface/60 grid grid-cols-2">
         {(
           [
             {
               id: "timeline" as const,
               label: "Timeline",
-              Icon: TimelineNavIcon,
-              badge: posts.length,
+              renderIcon: (active: boolean) => (
+                <TimelineNavIcon active={active} className="w-[18px] h-[18px]" />
+              ),
             },
             {
-              id: "circle" as const,
-              label: "Circle",
-              Icon: CircleNavIcon,
-              badge: pendingIntros.length > 0 ? pendingIntros.length : friends.length,
-              highlightBadge: pendingIntros.length > 0,
+              id: "analytics" as const,
+              label: "Analytics",
+              renderIcon: () => <BarChart3 className="w-[18px] h-[18px]" />,
             },
           ] as const
-        ).map(({ id, label, Icon, badge, ...rest }) => {
+        ).map(({ id, label, renderIcon }) => {
           const active = activeTab === id;
-          const highlight = "highlightBadge" in rest && rest.highlightBadge;
           return (
             <button
               key={id}
@@ -877,19 +837,8 @@ function ProfilePageContent() {
                   : "text-muted hover:text-foreground"
               }`}
             >
-              <Icon active={active} className="w-[18px] h-[18px]" />
+              {renderIcon(active)}
               <span>{label}</span>
-              <span
-                className={`font-mono text-[10px] px-1.5 py-0.5 rounded-full leading-none ${
-                  highlight
-                    ? "bg-grid-blue text-white"
-                    : active
-                      ? "bg-grid-blue-soft text-grid-blue"
-                      : "bg-surface-muted text-muted"
-                }`}
-              >
-                {badge}
-              </span>
               {active && (
                 <motion.span
                   layoutId="profile-subtab-underline"
@@ -902,9 +851,8 @@ function ProfilePageContent() {
         })}
       </div>
 
-      {/* Tab Body */}
+      {/* Tab Content */}
       <div className="px-4 py-4 space-y-5">
-        {/* === TIMELINE TAB === */}
         {activeTab === "timeline" && (
           <section className="space-y-4">
             {timelineError && (
@@ -1004,252 +952,8 @@ function ProfilePageContent() {
           </section>
         )}
 
-        {/* === CIRCLE TAB === */}
-        {activeTab === "circle" && (
-          <div className="space-y-5">
-            {circleNotice && (
-              <div className="flex items-center justify-between gap-2 text-xs text-grid-blue bg-grid-blue-soft rounded-xl px-3.5 py-2.5 font-medium">
-                <span>{circleNotice}</span>
-                <button
-                  type="button"
-                  onClick={() => setCircleNotice(null)}
-                  aria-label="Dismiss"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            )}
-
-            {/* Obsidian Club Pass / Invites Hero */}
-            <section className="rounded-3xl bg-obsidian text-white bg-dot-grid-dark border border-white/10 p-5 shadow-[0_14px_32px_rgba(11,13,17,0.22)] space-y-4">
-              <div className="flex items-end justify-between">
-                <div>
-                  <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-white/55">
-                    Club Passes
-                  </p>
-                  <div className="flex items-baseline gap-2 mt-1">
-                    <span className="text-4xl font-bold font-mono tracking-[-0.04em] leading-none">
-                      {remainingInvites}
-                    </span>
-                    <span className="text-xs text-white/55 font-mono">
-                      / 50 left
-                    </span>
-                  </div>
-                </div>
-                {redeemedCount > 0 && (
-                  <span className="text-[11px] font-mono text-[#60a5fa]">
-                    {redeemedCount} joined
-                  </span>
-                )}
-              </div>
-
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => void createInvite()}
-                  disabled={creatingInvite || remainingInvites <= 0}
-                  className="duo-btn-blue flex-1 py-2.5 text-xs inline-flex items-center justify-center gap-1.5 disabled:opacity-40"
-                >
-                  {creatingInvite ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  ) : (
-                    <UserPlus className="w-3.5 h-3.5" />
-                  )}
-                  Create invite link
-                </button>
-                {friends.length >= 2 && (
-                  <button
-                    type="button"
-                    onClick={() => setIntroOpen(true)}
-                    className="px-3.5 py-2.5 rounded-2xl bg-white/10 hover:bg-white/15 border border-white/15 text-xs font-semibold text-white inline-flex items-center gap-1.5 active:scale-95 transition"
-                  >
-                    <Handshake className="w-3.5 h-3.5 text-[#60a5fa]" />
-                    Introduce
-                  </button>
-                )}
-              </div>
-
-              {circleError && (
-                <p className="text-xs text-red-300 bg-red-950/60 border border-red-800/60 rounded-xl p-2.5">
-                  {circleError}
-                </p>
-              )}
-
-              {pendingInvites.length > 0 && (
-                <div className="pt-2 border-t border-white/10 space-y-2">
-                  {pendingInvites.map((inv) => (
-                    <div
-                      key={inv.id}
-                      className="flex items-center justify-between gap-2 bg-white/8 border border-white/10 rounded-xl px-3 py-2"
-                    >
-                      <span className="font-mono text-xs text-white/90 truncate">
-                        {inv.code}
-                      </span>
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => void copyLink(inv.code)}
-                          className="inline-flex items-center gap-1 text-[11px] font-semibold bg-white text-obsidian px-2.5 py-1 rounded-lg active:scale-95 transition"
-                        >
-                          {copiedCode === inv.code ? (
-                            <>
-                              <Check className="w-3 h-3 text-grid-blue" />
-                              Copied
-                            </>
-                          ) : (
-                            <>
-                              <Copy className="w-3 h-3" />
-                              Copy
-                            </>
-                          )}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => void revokeInvite(inv.id)}
-                          aria-label="Revoke invite"
-                          className="p-1 text-white/50 hover:text-white transition"
-                        >
-                          <X className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </section>
-
-            {/* Pending Friend Introductions */}
-            {pendingIntros.length > 0 && (
-              <section className="space-y-2">
-                <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted px-1">
-                  Introductions ({pendingIntros.length})
-                </p>
-                <ul className="club-panel divide-y divide-border overflow-hidden">
-                  {pendingIntros.map((intro) => (
-                    <li
-                      key={intro.id}
-                      className="px-4 py-3.5 flex items-center justify-between gap-3"
-                    >
-                      <div className="flex items-center gap-3 min-w-0">
-                        <MemberAvatar
-                          seed={intro.otherUserId}
-                          name={intro.otherName}
-                          avatarUrl={intro.otherAvatarUrl}
-                          size="md"
-                        />
-                        <div className="min-w-0">
-                          <p className="text-sm font-semibold truncate">
-                            {intro.otherName}
-                          </p>
-                          <p className="text-[11px] text-muted truncate">
-                            {intro.introducerName
-                              ? `Via ${intro.introducerName}`
-                              : `@${intro.otherHandle}`}
-                          </p>
-                        </div>
-                      </div>
-
-                      {intro.iAccepted ? (
-                        <span className="font-mono text-[11px] text-muted shrink-0">
-                          Waiting...
-                        </span>
-                      ) : (
-                        <div className="flex items-center gap-1.5 shrink-0">
-                          <button
-                            type="button"
-                            disabled={respondingId === intro.otherUserId}
-                            onClick={() =>
-                              void respondToIntro(intro.otherUserId, "accept")
-                            }
-                            className="duo-btn-blue px-3 py-1.5 text-xs disabled:opacity-50"
-                          >
-                            Accept
-                          </button>
-                          <button
-                            type="button"
-                            disabled={respondingId === intro.otherUserId}
-                            onClick={() =>
-                              void respondToIntro(intro.otherUserId, "decline")
-                            }
-                            aria-label="Decline introduction"
-                            className="p-1.5 text-muted hover:text-foreground"
-                          >
-                            <X className="w-4 h-4" />
-                          </button>
-                        </div>
-                      )}
-                    </li>
-                  ))}
-                </ul>
-              </section>
-            )}
-
-            {/* Members Roster */}
-            <section className="space-y-2">
-              <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted px-1">
-                Members ({friends.length})
-              </p>
-
-              {friends.length === 0 ? (
-                <div className="club-panel p-6 text-center text-xs text-muted">
-                  Share an invite link above to bring close friends into your
-                  circle.
-                </div>
-              ) : (
-                <ul className="club-panel divide-y divide-border overflow-hidden">
-                  {friends.map((friend) => (
-                    <li
-                      key={friend.id}
-                      className="px-4 py-3.5 flex items-center justify-between gap-3"
-                    >
-                      <Link
-                        href={`/u/${encodeURIComponent(friend.handle || friend.id)}`}
-                        className="flex items-center gap-3 min-w-0 flex-1 group"
-                      >
-                        <MemberAvatar
-                          seed={friend.id}
-                          name={friend.displayName}
-                          avatarUrl={friend.avatarUrl}
-                          size="md"
-                          className="group-hover:ring-grid-blue transition"
-                        />
-                        <UserIdentity
-                          userId={friend.id}
-                          name={friend.displayName}
-                          handle={friend.handle}
-                          initialStreak={friend.liveStreak}
-                          size="sm"
-                        />
-                      </Link>
-
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => void toggleNudge(friend)}
-                          className={`text-[11px] font-semibold px-2.5 py-1 rounded-full border transition ${
-                            friend.nudgeOptIn
-                              ? "bg-grid-blue-soft border-grid-blue/35 text-grid-blue"
-                              : "bg-surface-muted border-transparent text-muted hover:text-foreground"
-                          }`}
-                        >
-                          {friend.nudgeOptIn ? "Nudges on" : "Nudges off"}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => void blockFriend(friend)}
-                          aria-label={`Block ${friend.displayName}`}
-                          title="Block"
-                          className="p-1.5 text-muted hover:text-red-500 rounded-lg transition"
-                        >
-                          <ShieldBan className="w-4 h-4" />
-                        </button>
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </section>
-          </div>
+        {activeTab === "analytics" && (
+          <PersonalAnalyticsPanel localDate={localDate} refreshKey={0} />
         )}
       </div>
 
@@ -1257,6 +961,7 @@ function ProfilePageContent() {
       <SettingsSheet
         open={settingsOpen}
         onClose={() => setSettingsOpen(false)}
+        onOpenEditProfile={() => setEditOpen(true)}
         theme={theme}
         onThemeSelect={handleThemeSelect}
         soundMuted={soundMuted}
@@ -1287,10 +992,15 @@ function ProfilePageContent() {
       />
 
       <EditProfileSheet
-        key={editOpen ? `edit-${displayName}-${handle}` : "edit-closed"}
+        key={
+          editOpen
+            ? `edit-${displayName}-${handle}-${statusText}`
+            : "edit-closed"
+        }
         open={editOpen}
         onClose={() => setEditOpen(false)}
         userId={userId}
+        email={email}
         avatarUrl={avatarUrl}
         avatarBusy={avatarBusy}
         avatarError={avatarError}
@@ -1298,18 +1008,13 @@ function ProfilePageContent() {
         onRemoveAvatar={() => void handleRemoveAvatar()}
         initialDisplayName={displayName}
         initialHandle={handle}
+        initialStatusText={statusText}
         onSaved={(next) => {
           setDisplayName(next.displayName);
           setHandle(next.handle);
+          setStatusText(next.statusText);
           deleteCached(["account", "feed", "circle", "timeline"]);
         }}
-      />
-
-      <IntroduceFriendsModal
-        open={introOpen}
-        onClose={() => setIntroOpen(false)}
-        friends={friends}
-        onSuccess={(msg) => setCircleNotice(msg)}
       />
     </div>
   );

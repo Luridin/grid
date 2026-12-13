@@ -57,12 +57,12 @@ export const GUIDED_TOUR_STEPS: TourStep[] = [
     route: "/account",
     dockHref: "/account",
     eyebrow: "3 · Profile",
-    title: "Your Timeline, Circle, Edit & Settings.",
-    body: "Everything about you lives here — your chronological post timeline, your invite-only circle, profile editing, and settings.",
+    title: "Your Timeline, Analytics, Circle & Settings.",
+    body: "Everything about you lives here — your posts, analytics, custom status, circle invites, and settings.",
     highlights: [
-      "Switch between Timeline & Circle tabs right on Profile",
-      "Tap Edit profile to update your photo, name, or @username",
-      "Tap the Settings gear icon for theme, sounds, push & this tour",
+      "Tap Circle at the top to manage invites & friends",
+      "Switch between Timeline & Analytics right on Profile",
+      "Tap Settings for Edit profile, theme, sounds, push & this tour",
     ],
   },
 ];

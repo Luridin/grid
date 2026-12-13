@@ -131,10 +131,15 @@ export async function GET(
   }
   const relatedIdsArr = Array.from(relatedUserIds);
 
-  // Parallel Wave 2: Live streaks, Avatars, and Grouped Post Reactions
-  const [streakMap, avatarMap, reactionsRes] = await Promise.all([
+  // Parallel Wave 2: Live streaks, Avatars, Status text, and Grouped Post Reactions
+  const [streakMap, avatarMap, statusColRes, reactionsRes] = await Promise.all([
     fetchLiveStreaksMap(supabase, relatedIdsArr),
     fetchAvatarsMap(admin, relatedIdsArr),
+    admin
+      .from("profiles")
+      .select("status_text")
+      .eq("id", targetProfile.id)
+      .maybeSingle(),
     postIds.length > 0
       ? admin
           .from("post_reactions")
@@ -142,6 +147,19 @@ export async function GET(
           .in("post_id", postIds)
       : Promise.resolve({ data: [] }),
   ]);
+
+  let statusText = "";
+  if (!statusColRes.error && statusColRes.data) {
+    statusText =
+      (statusColRes.data as { status_text?: string | null }).status_text ?? "";
+  } else {
+    const { data: authTarget } = await admin.auth.admin.getUserById(
+      targetProfile.id
+    );
+    if (typeof authTarget?.user?.user_metadata?.status_text === "string") {
+      statusText = authTarget.user.user_metadata.status_text;
+    }
+  }
 
   // Group reactions by post
   const reactionsByPost = new Map<
@@ -239,6 +257,7 @@ export async function GET(
         displayName: targetProfile.display_name,
         handle: targetProfile.handle,
         avatarUrl: avatarMap.get(targetProfile.id) ?? null,
+        statusText,
         joinedAt: targetProfile.created_at,
         isSelf,
         liveStreak,

@@ -11,6 +11,7 @@ CREATE TABLE IF NOT EXISTS public.profiles (
   display_name text NOT NULL,
   handle text NOT NULL UNIQUE,
   avatar_url text,
+  status_text text CHECK (status_text IS NULL OR char_length(status_text) <= 200),
   timezone text NOT NULL DEFAULT 'Asia/Kolkata',
   circle_id text NOT NULL DEFAULT 'circle_1',
 

@@ -14,22 +14,44 @@ export async function GET() {
     return NextResponse.json({ authenticated: false }, { status: 200 });
   }
 
-  const { data: profile, error } = await supabase
-    .from("profiles")
-    .select(
-      "id, display_name, handle, timezone, circle_id, trial_started_at, trial_ends_at, subscription_status, plan_tier, notifications_enabled, quiet_hours_start, quiet_hours_end, free_invites_remaining"
-    )
-    .eq("id", user.id)
-    .maybeSingle();
-
-  if (error) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
-  }
-
-  const [streakMap, avatarMap] = await Promise.all([
+  const [
+    profileRes,
+    statusRes,
+    streakMap,
+    avatarMap,
+  ] = await Promise.all([
+    supabase
+      .from("profiles")
+      .select(
+        "id, display_name, handle, timezone, circle_id, trial_started_at, trial_ends_at, subscription_status, plan_tier, notifications_enabled, quiet_hours_start, quiet_hours_end, free_invites_remaining"
+      )
+      .eq("id", user.id)
+      .maybeSingle(),
+    supabase
+      .from("profiles")
+      .select("status_text")
+      .eq("id", user.id)
+      .maybeSingle(),
     fetchLiveStreaksMap(supabase, [user.id]),
     fetchAvatarsMap(supabase, [user.id]),
   ]);
+
+  if (profileRes.error) {
+    return NextResponse.json(
+      { error: profileRes.error.message },
+      { status: 500 }
+    );
+  }
+
+  const metaStatus =
+    typeof user.user_metadata?.status_text === "string"
+      ? user.user_metadata.status_text
+      : "";
+  const statusText =
+    !statusRes.error && statusRes.data
+      ? ((statusRes.data as { status_text?: string | null }).status_text ?? "")
+      : metaStatus;
+
   const liveStreak = streakMap.get(user.id) ?? {
     currentStreak: 0,
     todayStatus: "PENDING" as const,
@@ -42,7 +64,8 @@ export async function GET() {
       userId: user.id,
       email: user.email,
       avatarUrl,
-      profile,
+      statusText,
+      profile: profileRes.data,
       liveStreak,
     },
     { headers: { "Cache-Control": "no-store, private" } }
@@ -71,6 +94,7 @@ export async function PATCH(request: Request) {
     firstName?: string;
     lastName?: string;
     handle?: string;
+    statusText?: string;
     notificationsEnabled?: boolean;
     quietHoursStart?: string;
     quietHoursEnd?: string;
@@ -80,6 +104,7 @@ export async function PATCH(request: Request) {
       firstName?: string;
       lastName?: string;
       handle?: string;
+      statusText?: string;
       notificationsEnabled?: boolean;
       quietHoursStart?: string;
       quietHoursEnd?: string;
@@ -139,6 +164,18 @@ export async function PATCH(request: Request) {
     updates.handle = cleanHandle;
   }
 
+  let cleanStatus: string | undefined;
+  if (body.statusText !== undefined) {
+    const trimmed = body.statusText.trim();
+    if (trimmed.length > 200) {
+      return NextResponse.json(
+        { error: "Status must be 200 characters or fewer." },
+        { status: 400 }
+      );
+    }
+    cleanStatus = trimmed;
+  }
+
   if (typeof body.notificationsEnabled === "boolean") {
     updates.notifications_enabled = body.notificationsEnabled;
   }
@@ -149,18 +186,58 @@ export async function PATCH(request: Request) {
     updates.quiet_hours_end = body.quietHoursEnd;
   }
 
-  const { data: updated, error } = await supabase
-    .from("profiles")
-    .update(updates)
-    .eq("id", user.id)
-    .select("id, display_name, handle")
-    .maybeSingle();
+  let updatedProfile: {
+    id: string;
+    display_name: string;
+    handle: string;
+  } | null = null;
 
-  if (error) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+  const hasBaseProfileUpdates = Object.keys(updates).length > 1;
+  if (hasBaseProfileUpdates) {
+    const { data: updated, error } = await supabase
+      .from("profiles")
+      .update(updates)
+      .eq("id", user.id)
+      .select("id, display_name, handle")
+      .maybeSingle();
+
+    if (error) {
+      return NextResponse.json({ error: error.message }, { status: 500 });
+    }
+    updatedProfile = updated;
   }
 
-  return NextResponse.json({ ok: true, profile: updated });
+  if (cleanStatus !== undefined) {
+    const admin = createAdminSupabaseClient();
+    const { error: statusColErr } = await admin
+      .from("profiles")
+      .update({
+        status_text: cleanStatus || null,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", user.id);
+
+    // Always mirror to user_metadata so Status works seamlessly even before Migration 007
+    const { error: metaErr } = await admin.auth.admin.updateUserById(user.id, {
+      user_metadata: {
+        ...(user.user_metadata ?? {}),
+        status_text: cleanStatus,
+      },
+    });
+
+    if (statusColErr && metaErr) {
+      return NextResponse.json(
+        { error: metaErr.message || "Could not save status." },
+        { status: 500 }
+      );
+    }
+  }
+
+  return NextResponse.json({
+    ok: true,
+    profile: updatedProfile,
+    statusText: cleanStatus,
+  });
 }
 
 /**

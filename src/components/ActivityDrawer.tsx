@@ -169,7 +169,7 @@ export function ActivityBellButton() {
                   items.map((n) => {
                     const href =
                       n.kind === "intro_request" || n.kind === "intro_accepted"
-                        ? "/account?tab=circle"
+                        ? "/circle"
                         : "/";
                     return (
                       <Link

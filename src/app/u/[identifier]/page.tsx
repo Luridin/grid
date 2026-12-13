@@ -11,19 +11,11 @@ import {
   useSyncExternalStore,
 } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import {
-  ArrowLeft,
-  Check,
-  Clock,
-  Loader2,
-  Lock,
-  Settings,
-  X,
-} from "lucide-react";
+import { ArrowLeft, BarChart3, Loader2, Lock, X } from "lucide-react";
 import { AuthGate } from "@/components/AuthGate";
 import { MemberAvatar } from "@/components/MemberAvatar";
-import { GRID_SPRING, UserIdentity } from "@/components/UserIdentity";
-import { ActivityIcon } from "@/components/ActivityFormModal";
+import { GRID_SPRING, StreakPill, UserIdentity } from "@/components/UserIdentity";
+import { TimelineNavIcon } from "@/components/NavIcons";
 import { AnalyticsView } from "@/components/PersonalAnalyticsPanel";
 import { useLiveStreaks } from "@/components/LiveStreakProvider";
 import {
@@ -34,26 +26,7 @@ import {
 import type { LiveStreakBadgeData } from "@/lib/live-streaks";
 import type { MemberAnalyticsData } from "@/lib/member-analytics";
 
-const DAY_LABELS = ["S", "M", "T", "W", "T", "F", "S"];
-
-type ProfileTab = "timeline" | "habits" | "analytics";
-
-type MemberHabit = {
-  id: string;
-  activityType: string;
-  title: string;
-  tier: "CORE" | "BONUS";
-  trackingMethod: string;
-  dailyTarget: number | null;
-  targetUnit: string | null;
-  scheduledDays: number[];
-  isDueToday: boolean;
-  todayLog: {
-    status: string;
-    durationMinutes: number | null;
-    amount: number | null;
-  } | null;
-};
+type ProfileTab = "timeline" | "analytics";
 
 type MemberTimelineResponse = {
   id: string;
@@ -85,19 +58,11 @@ type MemberProfilePayload = {
     displayName: string;
     handle: string;
     avatarUrl: string | null;
+    statusText?: string;
     joinedAt: string;
     isSelf: boolean;
     liveStreak: LiveStreakBadgeData;
   };
-  todaySummary?: {
-    date: string;
-    requiredCoreCount: number;
-    completedCoreCount: number;
-    completedBonusCount: number;
-    status: string;
-    xpEarned: number;
-  } | null;
-  habits?: MemberHabit[];
   analytics?: MemberAnalyticsData;
   timeline?: MemberTimelinePost[];
   liveStreaks?: Record<string, LiveStreakBadgeData>;
@@ -127,33 +92,6 @@ function formatJoinedDate(iso: string) {
     month: "short",
     year: "numeric",
   }).format(new Date(iso));
-}
-
-function formatHabitTarget(habit: MemberHabit): string {
-  if (habit.trackingMethod === "checkbox") {
-    return "1 session";
-  }
-  if (habit.dailyTarget !== null && habit.dailyTarget > 0) {
-    return `${habit.dailyTarget.toLocaleString()} ${habit.targetUnit || (habit.trackingMethod === "duration" ? "min" : "")}`.trim();
-  }
-  return habit.trackingMethod;
-}
-
-function formatTodayProgress(habit: MemberHabit): string | null {
-  const log = habit.todayLog;
-  if (!log) return null;
-  if (habit.trackingMethod === "duration" && log.durationMinutes) {
-    return `${log.durationMinutes} min logged`;
-  }
-  if (
-    (habit.trackingMethod === "quantity" ||
-      habit.trackingMethod === "counter") &&
-    log.amount !== null &&
-    log.amount > 0
-  ) {
-    return `${log.amount.toLocaleString()} ${habit.targetUnit ?? ""} logged`.trim();
-  }
-  return null;
 }
 
 function MemberProfileContent({
@@ -263,7 +201,7 @@ function MemberProfileContent({
                 "This member profile is only visible to approved friends in their circle."}
             </p>
             <Link
-              href="/account?tab=circle"
+              href="/circle"
               className="duo-btn-blue inline-flex items-center justify-center px-4 py-2 text-xs mt-1"
             >
               Back to Circle
@@ -274,27 +212,11 @@ function MemberProfileContent({
     );
   }
 
-  const { member, todaySummary, habits = [], analytics, timeline = [] } = payload;
-  const coreHabits = habits.filter((h) => h.tier === "CORE");
-  const bonusHabits = habits.filter((h) => h.tier === "BONUS");
-
-  const requiredCore =
-    todaySummary?.requiredCoreCount ??
-    coreHabits.filter((h) => h.isDueToday).length;
-  const completedCore =
-    todaySummary?.completedCoreCount ??
-    coreHabits.filter(
-      (h) =>
-        h.isDueToday &&
-        (h.todayLog?.status === "completed" ||
-          h.todayLog?.status === "recovered")
-    ).length;
-  const todayPct =
-    requiredCore > 0 ? Math.round((completedCore / requiredCore) * 100) : 100;
+  const { member, analytics, timeline = [] } = payload;
 
   return (
     <div className="flex flex-col">
-      {/* Sticky Top Bar */}
+      {/* Sticky Top Bar (no @handle in header) */}
       <header className="sticky top-0 z-30 bg-background/85 backdrop-blur-xl border-b border-border/70 px-4 pt-safe pb-3 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2.5 min-w-0">
           <button
@@ -305,162 +227,151 @@ function MemberProfileContent({
           >
             <ArrowLeft className="w-4 h-4" />
           </button>
-          <span className="font-mono text-xs font-semibold truncate">
-            @{member.handle}
-          </span>
+          <span className="text-lg font-bold tracking-[-0.03em]">Profile</span>
         </div>
 
-        {member.isSelf ? (
-          <Link
-            href="/account"
-            className="inline-flex items-center gap-1 text-[11px] font-semibold text-grid-blue bg-grid-blue-soft px-2.5 py-1 rounded-full"
-          >
-            <Settings className="w-3 h-3" />
-            Edit
-          </Link>
-        ) : (
-          <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-muted bg-surface-muted px-2.5 py-1 rounded-full">
-            In Circle
-          </span>
-        )}
+        <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-muted bg-surface-muted px-2.5 py-1 rounded-full">
+          {member.isSelf ? "You" : "In Circle"}
+        </span>
       </header>
 
-      <div className="px-4 py-4 space-y-4">
-        {/* Obsidian Member Hero Card */}
-        <section className="rounded-3xl bg-obsidian text-white bg-dot-grid-dark border border-white/10 p-5 shadow-[0_16px_36px_rgba(11,13,17,0.24)] space-y-5">
-          <div className="flex items-center gap-4">
+      {/* Instagram-Style Member Hero */}
+      <section className="px-5 pt-5 pb-4 space-y-3.5">
+        <div className="flex items-center gap-5">
+          <button
+            type="button"
+            disabled={!member.avatarUrl}
+            onClick={() => {
+              if (member.avatarUrl) setPhotoLightboxOpen(true);
+            }}
+            aria-label={
+              member.avatarUrl
+                ? `View ${member.displayName}'s profile picture`
+                : undefined
+            }
+            className="shrink-0 rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-grid-blue disabled:cursor-default"
+          >
+            <MemberAvatar
+              seed={member.id}
+              name={member.displayName}
+              avatarUrl={member.avatarUrl}
+              size="lg"
+              className="w-20 h-20 text-xl ring-2 ring-border"
+            />
+          </button>
+
+          <div className="flex-1 grid grid-cols-3 text-center">
             <button
               type="button"
-              disabled={!member.avatarUrl}
-              onClick={() => {
-                if (member.avatarUrl) setPhotoLightboxOpen(true);
-              }}
-              aria-label={
-                member.avatarUrl
-                  ? `View ${member.displayName}'s profile picture`
-                  : undefined
-              }
-              className="shrink-0 rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-grid-blue disabled:cursor-default"
+              onClick={() => setActiveTab("timeline")}
+              className="py-1 rounded-xl hover:bg-surface-muted/60 transition"
             >
-              <MemberAvatar
-                seed={member.id}
-                name={member.displayName}
-                avatarUrl={member.avatarUrl}
-                size="lg"
-                className="w-16 h-16 text-lg ring-2 ring-white/20"
-              />
+              <p className="font-mono text-lg font-bold leading-none text-foreground">
+                {timeline.length}
+              </p>
+              <p className="text-[11px] text-muted mt-1">Posts</p>
             </button>
-
-            <div className="min-w-0 flex-1">
-              <UserIdentity
-                userId={member.id}
-                name={member.displayName}
-                initialStreak={member.liveStreak}
-                size="md"
-                className="[&_span:first-child]:text-white"
-              />
-              <p className="text-xs text-white/55 font-mono truncate mt-0.5">
-                @{member.handle} · Joined {formatJoinedDate(member.joinedAt)}
-              </p>
-            </div>
-          </div>
-
-          {/* 4-column Key Stats */}
-          <div className="grid grid-cols-4 gap-2 pt-4 border-t border-white/10">
-            <div>
-              <p className="text-[10px] uppercase tracking-[0.12em] text-white/50">
-                Streak
-              </p>
-              <p className="font-mono text-base font-bold mt-0.5">
+            <button
+              type="button"
+              onClick={() => setActiveTab("analytics")}
+              className="py-1 rounded-xl hover:bg-surface-muted/60 transition"
+            >
+              <p className="font-mono text-lg font-bold leading-none text-grid-blue">
                 {analytics?.overview.currentStreak ??
                   member.liveStreak.currentStreak}
                 d
               </p>
-            </div>
-            <div>
-              <p className="text-[10px] uppercase tracking-[0.12em] text-white/50">
-                Best
-              </p>
-              <p className="font-mono text-base font-bold mt-0.5">
+              <p className="text-[11px] text-muted mt-1">Streak</p>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab("analytics")}
+              className="py-1 rounded-xl hover:bg-surface-muted/60 transition"
+            >
+              <p className="font-mono text-lg font-bold leading-none text-foreground">
                 {analytics?.overview.bestStreak ?? 0}d
               </p>
-            </div>
-            <div>
-              <p className="text-[10px] uppercase tracking-[0.12em] text-white/50">
-                XP
-              </p>
-              <p className="font-mono text-base font-bold text-[#60a5fa] mt-0.5">
-                {(analytics?.overview.totalXp ?? 0).toLocaleString()}
-              </p>
-            </div>
-            <div>
-              <p className="text-[10px] uppercase tracking-[0.12em] text-white/50">
-                Posts
-              </p>
-              <p className="font-mono text-base font-bold mt-0.5">
-                {timeline.length}
-              </p>
-            </div>
+              <p className="text-[11px] text-muted mt-1">Best</p>
+            </button>
           </div>
-
-          {/* Today Progress Strip */}
-          <div className="space-y-1.5 pt-1">
-            <div className="flex items-center justify-between text-[11px] font-mono">
-              <span className="text-white/60">
-                {requiredCore === 0
-                  ? "Today · Scheduled Rest Day"
-                  : todaySummary?.status === "COMPLETED"
-                    ? "Today · Perfect Day"
-                    : `Today · ${completedCore}/${requiredCore} Core done`}
-              </span>
-              <span className="text-[#60a5fa] font-semibold">
-                {requiredCore === 0 ? "Rest" : `${todayPct}%`}
-              </span>
-            </div>
-            <div className="h-1.5 w-full rounded-full bg-white/10 overflow-hidden">
-              <div
-                className="h-full rounded-full bg-grid-blue transition-all duration-300"
-                style={{ width: `${requiredCore === 0 ? 100 : todayPct}%` }}
-              />
-            </div>
-          </div>
-        </section>
-
-        {/* Segmented 3-Tab Switcher */}
-        <div className="grid grid-cols-3 gap-1 p-1 rounded-2xl bg-surface-muted border border-border/60">
-          {(
-            [
-              { id: "timeline", label: `Timeline (${timeline.length})` },
-              { id: "habits", label: `Habits (${habits.length})` },
-              { id: "analytics", label: "Analytics" },
-            ] as const
-          ).map((tab) => {
-            const active = activeTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setActiveTab(tab.id)}
-                className={`relative py-2 rounded-xl text-xs font-semibold transition-colors ${
-                  active
-                    ? "text-foreground"
-                    : "text-muted hover:text-foreground"
-                }`}
-              >
-                {active && (
-                  <motion.span
-                    layoutId="member-profile-tab"
-                    transition={GRID_SPRING}
-                    className="absolute inset-0 rounded-xl bg-surface shadow-xs border border-border/60"
-                  />
-                )}
-                <span className="relative z-10">{tab.label}</span>
-              </button>
-            );
-          })}
         </div>
 
-        {/* Tab 1: Chronological Timeline */}
+        {/* Name + Streak Pill + @handle directly underneath */}
+        <div className="space-y-0.5">
+          <div className="flex items-center gap-2">
+            <p className="text-base font-bold tracking-tight text-foreground truncate">
+              {member.displayName}
+            </p>
+            <StreakPill
+              streak={member.liveStreak.currentStreak}
+              todayStatus={member.liveStreak.todayStatus}
+              size="sm"
+            />
+          </div>
+          <p className="text-xs font-mono text-muted">
+            @{member.handle} · Joined {formatJoinedDate(member.joinedAt)}
+          </p>
+        </div>
+
+        {/* Custom Status */}
+        {member.statusText && (
+          <div className="rounded-2xl border border-border/80 bg-surface/70 px-3.5 py-2.5 space-y-0.5">
+            <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-muted">
+              Status
+            </p>
+            <p className="text-xs text-foreground leading-relaxed whitespace-pre-wrap break-words">
+              {member.statusText}
+            </p>
+          </div>
+        )}
+      </section>
+
+      {/* 2-Tab Underline Row: Timeline & Analytics only */}
+      <div className="border-y border-border bg-surface/60 grid grid-cols-2">
+        {(
+          [
+            {
+              id: "timeline" as const,
+              label: "Timeline",
+              renderIcon: (active: boolean) => (
+                <TimelineNavIcon active={active} className="w-[18px] h-[18px]" />
+              ),
+            },
+            {
+              id: "analytics" as const,
+              label: "Analytics",
+              renderIcon: () => <BarChart3 className="w-[18px] h-[18px]" />,
+            },
+          ] as const
+        ).map(({ id, label, renderIcon }) => {
+          const active = activeTab === id;
+          return (
+            <button
+              key={id}
+              type="button"
+              onClick={() => setActiveTab(id)}
+              className={`relative py-3 flex items-center justify-center gap-2 text-xs font-semibold transition-colors ${
+                active
+                  ? "text-grid-blue"
+                  : "text-muted hover:text-foreground"
+              }`}
+            >
+              {renderIcon(active)}
+              <span>{label}</span>
+              {active && (
+                <motion.span
+                  layoutId="member-profile-subtab"
+                  transition={GRID_SPRING}
+                  className="absolute bottom-0 left-4 right-4 h-[2.5px] rounded-full bg-grid-blue"
+                />
+              )}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Tab Content */}
+      <div className="px-4 py-4 space-y-4">
         {activeTab === "timeline" && (
           <section className="space-y-3">
             {timeline.length === 0 ? (
@@ -561,51 +472,6 @@ function MemberProfileContent({
           </section>
         )}
 
-        {/* Tab 2: All Habits & Activity Details */}
-        {activeTab === "habits" && (
-          <section className="space-y-4">
-            {habits.length === 0 ? (
-              <div className="club-panel p-8 text-center space-y-1.5">
-                <p className="text-sm font-semibold">No active habits yet</p>
-                <p className="text-xs text-muted">
-                  {member.isSelf
-                    ? "Set up your Core and Bonus habits on the Today tab."
-                    : `${member.displayName} hasn't set up habits yet.`}
-                </p>
-              </div>
-            ) : (
-              <>
-                {coreHabits.length > 0 && (
-                  <div className="space-y-2">
-                    <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted px-1">
-                      Core · Streak-bearing ({coreHabits.length})
-                    </p>
-                    <div className="club-panel divide-y divide-border overflow-hidden">
-                      {coreHabits.map((habit) => (
-                        <HabitDetailRow key={habit.id} habit={habit} />
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {bonusHabits.length > 0 && (
-                  <div className="space-y-2">
-                    <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted px-1">
-                      Bonus · Optional ({bonusHabits.length})
-                    </p>
-                    <div className="club-panel divide-y divide-border overflow-hidden">
-                      {bonusHabits.map((habit) => (
-                        <HabitDetailRow key={habit.id} habit={habit} />
-                      ))}
-                    </div>
-                  </div>
-                )}
-              </>
-            )}
-          </section>
-        )}
-
-        {/* Tab 3: Full Personal Analytics */}
         {activeTab === "analytics" && analytics && (
           <AnalyticsView
             data={analytics}
@@ -656,88 +522,6 @@ function MemberProfileContent({
           </motion.div>
         )}
       </AnimatePresence>
-    </div>
-  );
-}
-
-function HabitDetailRow({ habit }: { habit: MemberHabit }) {
-  const isDone =
-    habit.todayLog?.status === "completed" ||
-    habit.todayLog?.status === "recovered";
-  const isInProgress = habit.todayLog?.status === "in_progress";
-  const progressText = formatTodayProgress(habit);
-
-  return (
-    <div className="p-4 space-y-2.5">
-      <div className="flex items-start justify-between gap-3">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <span
-            className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
-              isDone
-                ? "bg-grid-blue text-white"
-                : "bg-surface-muted text-grid-blue"
-            }`}
-          >
-            {isDone ? (
-              <Check className="w-4 h-4 stroke-[2.5]" />
-            ) : (
-              <ActivityIcon type={habit.activityType} />
-            )}
-          </span>
-          <div className="min-w-0">
-            <p className="text-sm font-semibold truncate">{habit.title}</p>
-            <p className="text-[11px] font-mono text-muted">
-              Target: {formatHabitTarget(habit)}
-              {progressText ? ` · ${progressText}` : ""}
-            </p>
-          </div>
-        </div>
-
-        <span
-          className={`text-[10px] font-semibold font-mono px-2 py-0.5 rounded-full shrink-0 border ${
-            isDone
-              ? "bg-grid-blue-soft border-grid-blue/35 text-grid-blue"
-              : !habit.isDueToday
-                ? "bg-transparent border-dashed border-border text-muted"
-                : isInProgress
-                  ? "bg-surface-muted border-border text-foreground"
-                  : "bg-surface-muted border-transparent text-muted"
-          }`}
-        >
-          {isDone
-            ? "Done today"
-            : !habit.isDueToday
-              ? "Rest day"
-              : isInProgress
-                ? "In progress"
-                : "Due today"}
-        </span>
-      </div>
-
-      {/* 7-day weekly schedule dots */}
-      <div className="flex items-center justify-between gap-2 pt-0.5">
-        <div className="flex items-center gap-1">
-          {DAY_LABELS.map((label, dow) => {
-            const scheduled = habit.scheduledDays.includes(dow);
-            return (
-              <span
-                key={`${habit.id}-dow-${dow}`}
-                className={`w-6 h-6 rounded-md font-mono text-[10px] font-semibold flex items-center justify-center ${
-                  scheduled
-                    ? "bg-grid-blue-soft text-grid-blue border border-grid-blue/25"
-                    : "bg-surface-muted/60 text-muted/45"
-                }`}
-              >
-                {label}
-              </span>
-            );
-          })}
-        </div>
-        <span className="inline-flex items-center gap-1 text-[10px] font-mono text-muted capitalize">
-          <Clock className="w-3 h-3" />
-          {habit.trackingMethod}
-        </span>
-      </div>
     </div>
   );
 }
