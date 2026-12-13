@@ -17,6 +17,7 @@ import { AuthGate } from "@/components/AuthGate";
 import { useLiveStreaks } from "@/components/LiveStreakProvider";
 import { UserIdentity } from "@/components/UserIdentity";
 import { MemberAvatar } from "@/components/MemberAvatar";
+import { GridLogo } from "@/components/GridLogo";
 import { IntroduceFriendsModal } from "@/components/ProfileModals";
 import {
   getCached,
@@ -225,7 +226,7 @@ export default function CirclePage() {
   return (
     <div className="flex flex-col">
       <header className="sticky top-0 z-30 bg-background/85 backdrop-blur-xl border-b border-border/70 px-4 pt-safe pb-3 flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2.5">
+        <div className="flex items-center gap-2">
           <button
             type="button"
             onClick={() => router.back()}
@@ -234,7 +235,11 @@ export default function CirclePage() {
           >
             <ArrowLeft className="w-4 h-4" />
           </button>
-          <h1 className="text-lg font-bold tracking-[-0.03em]">Circle</h1>
+          <div className="flex items-center gap-1.5">
+            <GridLogo className="w-[18px] h-6 text-foreground" />
+            <h1 className="text-xl font-bold tracking-[-0.04em]">GRID</h1>
+          </div>
+          <span className="text-xs font-medium text-muted">/ Circle</span>
         </div>
 
         <div className="flex items-center gap-2">

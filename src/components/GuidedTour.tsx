@@ -7,7 +7,7 @@ import { ArrowLeft, ArrowRight, Check, X } from "lucide-react";
 import { AnimatedGridLogo } from "@/components/GridLogo";
 import {
   AccountNavIcon,
-  FeedNavIcon,
+  HomeNavIcon,
   TodayNavIcon,
 } from "@/components/NavIcons";
 import { GRID_SPRING } from "@/components/UserIdentity";
@@ -35,7 +35,7 @@ function StepIcon({ id }: { id: TourStepId }) {
 
   const icon =
     id === "feed" ? (
-      <FeedNavIcon active className="w-5 h-5" />
+      <HomeNavIcon active className="w-5 h-5" />
     ) : id === "today" ? (
       <TodayNavIcon active className="w-5 h-5" />
     ) : (

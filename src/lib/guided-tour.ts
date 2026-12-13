@@ -30,7 +30,7 @@ export const GUIDED_TOUR_STEPS: TourStep[] = [
     id: "feed",
     route: "/",
     dockHref: "/",
-    eyebrow: "1 · Feed",
+    eyebrow: "1 · Home",
     title: "Swipe through your circle's updates.",
     body: "Every check-in appears as a focused card with comments right underneath.",
     highlights: [
@@ -69,7 +69,7 @@ export const GUIDED_TOUR_STEPS: TourStep[] = [
 
 export const APP_GUIDELINES = [
   {
-    title: "Feed gestures",
+    title: "Home gestures",
     detail:
       "Swipe right to move to the next card and swipe left to return to the previous one. Tap an emoji to react or type a note below.",
   },

@@ -6,6 +6,29 @@ type NavIconProps = {
 };
 
 /**
+ * Home — Architectural dual-state house icon (outline inactive, filled Cobalt Blue active).
+ */
+export function HomeNavIcon({ active, className = "w-[22px] h-[22px]" }: NavIconProps) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      className={className}
+      aria-hidden="true"
+    >
+      <path
+        d="M3.25 10.65L11.15 3.6c.48-.43 1.22-.43 1.7 0l7.9 7.05c.32.28.5.69.5 1.12v7.48A1.75 1.75 0 0 1 19.5 21h-4.75v-5.75a1.5 1.5 0 0 0-1.5-1.5h-2.5a1.5 1.5 0 0 0-1.5 1.5V21H4.5a1.75 1.75 0 0 1-1.75-1.75v-7.48c0-.43.18-.84.5-1.12z"
+        fill={active ? "currentColor" : "none"}
+        stroke="currentColor"
+        strokeWidth={active ? 1.65 : 1.9}
+        strokeLinejoin="round"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
+
+/**
  * Feed — Bespoke 2x2 asymmetric Grid mark (echoes Grid's identity & card deck).
  */
 export function FeedNavIcon({ active, className = "w-[22px] h-[22px]" }: NavIconProps) {

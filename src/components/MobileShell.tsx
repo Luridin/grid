@@ -20,12 +20,12 @@ import {
 import { GuidedTour } from "@/components/GuidedTour";
 import {
   AccountNavIcon,
-  FeedNavIcon,
+  HomeNavIcon,
   TodayNavIcon,
 } from "@/components/NavIcons";
 
 const NAV_ITEMS = [
-  { href: "/", label: "Feed", Icon: FeedNavIcon },
+  { href: "/", label: "Home", Icon: HomeNavIcon },
   { href: "/today", label: "Today", Icon: TodayNavIcon },
   { href: "/account", label: "Profile", Icon: AccountNavIcon },
 ] as const;

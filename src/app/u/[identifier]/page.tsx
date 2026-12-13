@@ -14,6 +14,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import { ArrowLeft, BarChart3, Loader2, Lock, X } from "lucide-react";
 import { AuthGate } from "@/components/AuthGate";
 import { MemberAvatar } from "@/components/MemberAvatar";
+import { GridLogo } from "@/components/GridLogo";
 import { GRID_SPRING, StreakPill, UserIdentity } from "@/components/UserIdentity";
 import { TimelineNavIcon } from "@/components/NavIcons";
 import { AnalyticsView } from "@/components/PersonalAnalyticsPanel";
@@ -218,7 +219,7 @@ function MemberProfileContent({
     <div className="flex flex-col">
       {/* Sticky Top Bar (no @handle in header) */}
       <header className="sticky top-0 z-30 bg-background/85 backdrop-blur-xl border-b border-border/70 px-4 pt-safe pb-3 flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2.5 min-w-0">
+        <div className="flex items-center gap-2 min-w-0">
           <button
             type="button"
             onClick={() => router.back()}
@@ -227,7 +228,10 @@ function MemberProfileContent({
           >
             <ArrowLeft className="w-4 h-4" />
           </button>
-          <span className="text-lg font-bold tracking-[-0.03em]">Profile</span>
+          <div className="flex items-center gap-1.5">
+            <GridLogo className="w-[18px] h-6 text-foreground" />
+            <span className="text-xl font-bold tracking-[-0.04em]">GRID</span>
+          </div>
         </div>
 
         <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-muted bg-surface-muted px-2.5 py-1 rounded-full">

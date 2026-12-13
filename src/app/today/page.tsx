@@ -32,6 +32,7 @@ import {
   StreakPill,
 } from "@/components/UserIdentity";
 import { MemberAvatar } from "@/components/MemberAvatar";
+import { GridLogo } from "@/components/GridLogo";
 import { playDailyCompleteChime, playHabitPop } from "@/lib/sound";
 import {
   getCached,
@@ -960,7 +961,10 @@ export default function TodayPage() {
       {/* Crisp Minimal Header */}
       <header className="sticky top-0 z-30 bg-background/85 backdrop-blur-xl border-b border-border/70 px-5 pt-safe pb-3 space-y-3">
         <div className="flex items-center justify-between">
-          <h1 className="text-xl font-bold tracking-[-0.03em]">Today</h1>
+          <div className="flex items-center gap-1.5">
+            <GridLogo className="w-[18px] h-6 text-foreground" />
+            <h1 className="text-xl font-bold tracking-[-0.04em]">GRID</h1>
+          </div>
           <button
             type="button"
             onClick={() => {

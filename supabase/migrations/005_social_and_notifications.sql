@@ -2,7 +2,7 @@
 -- Migration 005: Grouped Reactions, Friend Introductions, Notifications & Web Push
 -- Run once in Supabase Dashboard -> SQL Editor -> New Query -> Run
 -- =============================================================================
-
+ar
 -- 1. Dual-acceptance tracking for Friend Introductions on `connections`
 ALTER TABLE public.connections
   ADD COLUMN IF NOT EXISTS accepted_by_a boolean NOT NULL DEFAULT false,
