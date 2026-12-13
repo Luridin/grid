@@ -965,17 +965,6 @@ export default function TodayPage() {
             <GridLogo className="w-[18px] h-6 text-foreground" />
             <h1 className="text-xl font-bold tracking-[-0.04em]">GRID</h1>
           </div>
-          <button
-            type="button"
-            onClick={() => {
-              setEditingCommitment(null);
-              setModalOpen(true);
-            }}
-            className="duo-btn-dark inline-flex items-center gap-1 text-xs px-3.5 py-1.5"
-          >
-            <Plus className="w-3.5 h-3.5" strokeWidth={2.75} />
-            Add
-          </button>
         </div>
 
         {/* Sleek Segmented Control */}
@@ -1006,7 +995,7 @@ export default function TodayPage() {
         </div>
       </header>
 
-      <div className="px-4 py-4 space-y-5">
+      <div className="px-4 pt-4 pb-24 space-y-5">
         {feedback && (
           <p className="text-xs text-red-700 bg-red-50 border border-red-200 dark:bg-red-950/40 dark:border-red-900/60 dark:text-red-300 rounded-xl p-3">
             {feedback}
@@ -1381,12 +1370,37 @@ export default function TodayPage() {
         )}
       </div>
 
+      {/* Floating Add Action Button just above the bottom 3-tab dock (matches Home's Post button) */}
+      <AnimatePresence>
+        {!modalOpen && (
+          <motion.div
+            initial={{ opacity: 0, y: 12, scale: 0.94 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 12, scale: 0.94 }}
+            transition={{ type: "spring", stiffness: 400, damping: 26 }}
+            className="fixed bottom-[82px] left-1/2 -translate-x-1/2 z-30 pointer-events-none"
+          >
+            <button
+              type="button"
+              onClick={() => {
+                setEditingCommitment(null);
+                setModalOpen(true);
+              }}
+              className="pointer-events-auto duo-btn-blue inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full text-sm shadow-[0_10px_28px_rgba(37,99,235,0.4)]"
+            >
+              <Plus className="w-4 h-4" strokeWidth={2.75} />
+              Add
+            </button>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
       {/* Floating XP Toast */}
       {xpToast && (
         <div
           key={xpToast.id}
           onAnimationEnd={() => setXpToast(null)}
-          className="animate-xp-pop pointer-events-none fixed bottom-28 left-1/2 z-50 rounded-full bg-obsidian text-white border border-white/15 px-4 py-1.5 text-xs font-mono font-bold shadow-xl inline-flex items-center gap-1.5"
+          className="animate-xp-pop pointer-events-none fixed bottom-36 left-1/2 z-50 rounded-full bg-obsidian text-white border border-white/15 px-4 py-1.5 text-xs font-mono font-bold shadow-xl inline-flex items-center gap-1.5"
         >
           <Sparkles className="w-3.5 h-3.5 text-[#60a5fa]" />
           {xpToast.label}

@@ -43,7 +43,7 @@ export const GUIDED_TOUR_STEPS: TourStep[] = [
     id: "today",
     route: "/today",
     dockHref: "/today",
-    eyebrow: "2 · Today & Analytics",
+    eyebrow: "2 · Activity & Analytics",
     title: "Light up your Grid & grow your streak.",
     body: "Pick Core habits (+10 XP, streak-bearing) and optional Bonus habits (+5 XP). Hit 100% of Core habits to light up today's blue tile (+25 XP).",
     highlights: [

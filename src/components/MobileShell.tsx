@@ -26,7 +26,7 @@ import {
 
 const NAV_ITEMS = [
   { href: "/", label: "Home", Icon: HomeNavIcon },
-  { href: "/today", label: "Today", Icon: TodayNavIcon },
+  { href: "/today", label: "Activity", Icon: TodayNavIcon },
   { href: "/account", label: "Profile", Icon: AccountNavIcon },
 ] as const;
 
