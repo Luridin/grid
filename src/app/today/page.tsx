@@ -1104,7 +1104,7 @@ export default function TodayPage() {
             <section
               className={`rounded-3xl p-5 text-white border transition-all duration-500 shadow-[0_14px_34px_rgba(11,13,17,0.22)] space-y-5 ${
                 isPerfectDay
-                  ? "bg-gradient-to-br from-[#1d4ed8] via-[#2563eb] to-[#1e40af] border-white/20 bg-dot-grid-dark"
+                  ? "bg-hero-perfect border-white/20"
                   : "bg-obsidian border-white/10 bg-dot-grid-dark"
               }`}
             >
