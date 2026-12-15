@@ -33,7 +33,13 @@ export async function proxy(request: NextRequest) {
   }
 
   // Enforce strict same-origin Fetch Metadata & Origin checks on mutating API calls
-  if (isApi && !isSameOriginMutation(request.method, request.headers)) {
+  // (Public /api/waitlist handles its own CORS allowlist + honeypot so the marketing site can POST to it.)
+  const isPublicWaitlist = pathname === "/api/waitlist";
+  if (
+    isApi &&
+    !isPublicWaitlist &&
+    !isSameOriginMutation(request.method, request.headers)
+  ) {
     return NextResponse.json(
       { error: "Cross-origin or direct scripted API calls are blocked." },
       { status: 403 }
@@ -45,7 +51,18 @@ export async function proxy(request: NextRequest) {
     const ip = getClientIp(request.headers);
     const isAuthRoute = AUTH_API_PREFIXES.some((p) => pathname.startsWith(p));
 
-    if (isAuthRoute) {
+    if (isPublicWaitlist && request.method.toUpperCase() === "POST") {
+      const limit = checkRateLimit(`waitlist:${ip}`, 5, 10 * 60_000);
+      if (!limit.allowed) {
+        return NextResponse.json(
+          { error: "Too many waitlist requests. Please try again shortly." },
+          {
+            status: 429,
+            headers: { "Retry-After": String(limit.retryAfterSec) },
+          }
+        );
+      }
+    } else if (isAuthRoute) {
       const limit = checkRateLimit(`auth:${ip}`, 12, 60_000);
       if (!limit.allowed) {
         return NextResponse.json(

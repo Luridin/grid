@@ -3,13 +3,16 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import {
+  Archive,
   ArrowLeft,
   BarChart3,
   Check,
   Copy,
   Loader2,
+  Mail,
   ShieldAlert,
   TicketPlus,
+  Users,
 } from "lucide-react";
 
 type CircleSummary = {
@@ -38,8 +41,27 @@ type MetricsPayload = {
   circles: CircleSummary[];
 };
 
+type WaitlistRequest = {
+  id: string;
+  email: string;
+  heard_about: string;
+  status: "pending" | "invited" | "archived";
+  invite_id: string | null;
+  invite_code: string | null;
+  invited_at: string | null;
+  created_at: string;
+};
+
 function pct(value: number) {
   return `${Math.round(value * 100)}%`;
+}
+
+function buildInviteMailto(email: string, inviteUrl: string) {
+  const subject = encodeURIComponent("Your GRID Club Pass");
+  const body = encodeURIComponent(
+    `Hey,\n\nYour single-use GRID Club Pass is ready:\n${inviteUrl}\n\nSee you on the grid.`
+  );
+  return `mailto:${encodeURIComponent(email)}?subject=${subject}&body=${body}`;
 }
 
 export default function FounderMetricsPage() {
@@ -49,19 +71,44 @@ export default function FounderMetricsPage() {
   const [minting, setMinting] = useState(false);
   const [mintedCode, setMintedCode] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [waitlist, setWaitlist] = useState<WaitlistRequest[]>([]);
+  const [waitlistError, setWaitlistError] = useState<string | null>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [copiedWaitlistId, setCopiedWaitlistId] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
-    fetch("/api/admin/metrics", { cache: "no-store" })
-      .then(async (res) => {
-        const json = (await res.json()) as MetricsPayload & { error?: string };
+    Promise.all([
+      fetch("/api/admin/metrics", { cache: "no-store" }),
+      fetch("/api/admin/waitlist", { cache: "no-store" }),
+    ])
+      .then(async ([metricsRes, waitlistRes]) => {
+        const metricsJson = (await metricsRes.json()) as MetricsPayload & {
+          error?: string;
+        };
         if (!active) return;
-        if (!res.ok) {
-          setError(json.error || "Could not load founder metrics.");
+        if (!metricsRes.ok) {
+          setError(metricsJson.error || "Could not load founder metrics.");
           setData(null);
-        } else {
-          setError(null);
-          setData(json);
+          return;
+        }
+        setError(null);
+        setData(metricsJson);
+
+        try {
+          const wlJson = (await waitlistRes.json()) as {
+            requests?: WaitlistRequest[];
+            error?: string;
+          };
+          if (!active) return;
+          if (!waitlistRes.ok) {
+            setWaitlistError(wlJson.error || "Could not load waitlist.");
+          } else {
+            setWaitlist(wlJson.requests ?? []);
+            setWaitlistError(null);
+          }
+        } catch {
+          if (active) setWaitlistError("Could not parse waitlist response.");
         }
       })
       .catch(() => {
@@ -75,6 +122,67 @@ export default function FounderMetricsPage() {
       active = false;
     };
   }, []);
+
+  async function copyWaitlistInvite(reqId: string, code: string) {
+    const url = `${window.location.origin}/invite/${code}`;
+    try {
+      await navigator.clipboard.writeText(url);
+    } catch {
+      // ignore clipboard denial
+    }
+    setCopiedWaitlistId(reqId);
+    setTimeout(() => {
+      setCopiedWaitlistId((cur) => (cur === reqId ? null : cur));
+    }, 2200);
+  }
+
+  async function approveWaitlistRequest(req: WaitlistRequest) {
+    setBusyId(req.id);
+    try {
+      const res = await fetch("/api/admin/waitlist", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: req.id, action: "invite" }),
+      });
+      const json = (await res.json()) as {
+        request?: WaitlistRequest;
+        invite?: { code: string };
+        error?: string;
+      };
+      if (res.ok && json.request) {
+        setWaitlist((prev) =>
+          prev.map((item) => (item.id === req.id ? json.request! : item))
+        );
+        const code = json.invite?.code || json.request.invite_code;
+        if (code) {
+          await copyWaitlistInvite(req.id, code);
+        }
+      } else {
+        setWaitlistError(json.error || "Could not generate invite.");
+      }
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function archiveWaitlistRequest(reqId: string) {
+    setBusyId(reqId);
+    try {
+      const res = await fetch("/api/admin/waitlist", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: reqId, action: "archive" }),
+      });
+      const json = (await res.json()) as { request?: WaitlistRequest };
+      if (res.ok && json.request) {
+        setWaitlist((prev) =>
+          prev.map((item) => (item.id === reqId ? json.request! : item))
+        );
+      }
+    } finally {
+      setBusyId(null);
+    }
+  }
 
   async function mintCircle2Invite() {
     setMinting(true);
@@ -193,6 +301,147 @@ export default function FounderMetricsPage() {
                       </>
                     )}
                   </button>
+                </div>
+              )}
+            </section>
+
+            {/* Waitlist Requests */}
+            <section className="bg-surface border border-border rounded-2xl p-4 space-y-3">
+              <div className="flex items-center justify-between border-b border-border pb-2.5">
+                <h2 className="text-sm font-semibold inline-flex items-center gap-2">
+                  <Users className="w-4 h-4 text-accent" />
+                  Waitlist Requests
+                </h2>
+                <span className="font-mono text-[11px] bg-surface-muted px-2 py-0.5 rounded-full text-muted">
+                  {waitlist.filter((r) => r.status === "pending").length} pending
+                </span>
+              </div>
+
+              {waitlistError && (
+                <p className="text-xs text-warn bg-background border border-border rounded-xl p-3">
+                  {waitlistError}
+                </p>
+              )}
+
+              {!waitlistError &&
+              waitlist.filter((r) => r.status !== "archived").length === 0 ? (
+                <p className="text-xs text-muted py-3 text-center">
+                  No waitlist requests yet. Signups from the GRID website will
+                  appear here.
+                </p>
+              ) : (
+                <div className="space-y-2.5">
+                  {waitlist
+                    .filter((r) => r.status !== "archived")
+                    .map((req) => {
+                      const isBusy = busyId === req.id;
+                      const isCopied = copiedWaitlistId === req.id;
+                      const inviteUrl =
+                        req.invite_code && typeof window !== "undefined"
+                          ? `${window.location.origin}/invite/${req.invite_code}`
+                          : req.invite_code
+                            ? `/invite/${req.invite_code}`
+                            : null;
+
+                      return (
+                        <div
+                          key={req.id}
+                          className="bg-background border border-border rounded-xl p-3 space-y-2"
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <p className="text-xs font-semibold text-foreground truncate">
+                                {req.email}
+                              </p>
+                              <p className="text-[11px] text-muted mt-0.5 break-words">
+                                {req.heard_about}
+                              </p>
+                            </div>
+                            <span
+                              className={`font-mono text-[10px] px-2 py-0.5 rounded-full shrink-0 uppercase ${
+                                req.status === "invited"
+                                  ? "bg-accent-soft text-accent"
+                                  : "bg-surface-muted text-muted"
+                              }`}
+                            >
+                              {req.status}
+                            </span>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-2 pt-1">
+                            {req.status === "pending" ? (
+                              <>
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() =>
+                                    void approveWaitlistRequest(req)
+                                  }
+                                  className="inline-flex items-center gap-1.5 rounded-lg bg-foreground text-background text-[11px] font-medium px-2.5 py-1.5 disabled:opacity-50"
+                                >
+                                  {isBusy ? (
+                                    <Loader2 className="w-3 h-3 animate-spin" />
+                                  ) : (
+                                    <TicketPlus className="w-3 h-3" />
+                                  )}
+                                  Generate Invite &amp; Copy
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() =>
+                                    void archiveWaitlistRequest(req.id)
+                                  }
+                                  className="inline-flex items-center gap-1 rounded-lg bg-surface border border-border text-[11px] text-muted hover:text-foreground px-2 py-1.5 disabled:opacity-50"
+                                >
+                                  <Archive className="w-3 h-3" />
+                                  Archive
+                                </button>
+                              </>
+                            ) : (
+                              <>
+                                {req.invite_code && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      void copyWaitlistInvite(
+                                        req.id,
+                                        req.invite_code!
+                                      )
+                                    }
+                                    className="inline-flex items-center gap-1 rounded-lg bg-surface border border-border text-[11px] font-medium px-2.5 py-1.5"
+                                  >
+                                    {isCopied ? (
+                                      <>
+                                        <Check className="w-3 h-3 text-accent" />
+                                        Copied link
+                                      </>
+                                    ) : (
+                                      <>
+                                        <Copy className="w-3 h-3" />
+                                        Copy link
+                                      </>
+                                    )}
+                                  </button>
+                                )}
+                                {inviteUrl && (
+                                  <a
+                                    href={buildInviteMailto(
+                                      req.email,
+                                      inviteUrl
+                                    )}
+                                    className="inline-flex items-center gap-1 rounded-lg bg-accent-soft border border-accent/30 text-accent text-[11px] font-medium px-2.5 py-1.5"
+                                  >
+                                    <Mail className="w-3 h-3" />
+                                    Email invite
+                                  </a>
+                                )}
+                              </>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
                 </div>
               )}
             </section>
