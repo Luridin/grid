@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
+import { isEmailConfigured, sendClubPassEmail } from "@/lib/email";
 
 function isFounderEmail(email: string | undefined): boolean {
   const configured = process.env.FOUNDER_EMAIL?.trim().toLowerCase();
@@ -55,14 +56,21 @@ export async function GET() {
   });
 
   return NextResponse.json(
-    { requests },
+    { requests, emailConfigured: isEmailConfigured() },
     { headers: { "Cache-Control": "no-store, private" } }
   );
 }
 
+function getInviteUrl(request: Request, code: string): string {
+  const configured = process.env.NEXT_PUBLIC_APP_URL?.trim().replace(/\/$/, "");
+  const base = configured || new URL(request.url).origin;
+  return `${base}/invite/${encodeURIComponent(code)}`;
+}
+
 /**
- * Approve a waitlist request (mints a single-use invite & marks row invited)
- * or archive it.
+ * Approve a waitlist request (mints a single-use invite, marks row invited,
+ * and emails the invite via Resend when RESEND_API_KEY is configured),
+ * resend an existing invite email, or archive a request.
  */
 export async function POST(request: Request) {
   const denied = await requireFounder();
@@ -76,7 +84,12 @@ export async function POST(request: Request) {
   }
 
   const id = body.id?.trim();
-  const action = body.action === "archive" ? "archive" : "invite";
+  const action =
+    body.action === "archive"
+      ? "archive"
+      : body.action === "resend"
+        ? "resend"
+        : "invite";
   if (!id) {
     return NextResponse.json({ error: "Missing request id." }, { status: 400 });
   }
@@ -102,7 +115,6 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: true, request: updated });
   }
 
-  // action === "invite"
   const { data: existing, error: fetchErr } = await admin
     .from("waitlist_requests")
     .select(
@@ -118,12 +130,41 @@ export async function POST(request: Request) {
     );
   }
 
-  // Idempotent: if already minted, return existing code
+  if (action === "resend") {
+    if (!existing.invite_code) {
+      return NextResponse.json(
+        { error: "No invite code exists yet for this request." },
+        { status: 400 }
+      );
+    }
+    const inviteUrl = getInviteUrl(request, existing.invite_code);
+    const emailResult = await sendClubPassEmail({
+      to: existing.email,
+      inviteUrl,
+      code: existing.invite_code,
+    });
+    if (!emailResult.sent) {
+      return NextResponse.json(
+        { error: emailResult.error || "Could not send email." },
+        { status: 502 }
+      );
+    }
+    return NextResponse.json({
+      ok: true,
+      request: existing,
+      invite: { id: existing.invite_id, code: existing.invite_code },
+      emailSent: true,
+    });
+  }
+
+  // action === "invite"
+  // Idempotent: if already minted, return existing code without minting a duplicate
   if (existing.invite_code) {
     return NextResponse.json({
       ok: true,
       request: existing,
       invite: { id: existing.invite_id, code: existing.invite_code },
+      emailSent: false,
     });
   }
 
@@ -175,8 +216,21 @@ export async function POST(request: Request) {
     );
   }
 
+  let emailSent = false;
+  let emailError: string | undefined;
+  if (isEmailConfigured()) {
+    const inviteUrl = getInviteUrl(request, invite.code);
+    const emailResult = await sendClubPassEmail({
+      to: updated.email,
+      inviteUrl,
+      code: invite.code,
+    });
+    emailSent = emailResult.sent;
+    emailError = emailResult.error;
+  }
+
   return NextResponse.json(
-    { ok: true, request: updated, invite },
+    { ok: true, request: updated, invite, emailSent, emailError },
     { status: 201 }
   );
 }

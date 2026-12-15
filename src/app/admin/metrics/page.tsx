@@ -10,6 +10,7 @@ import {
   Copy,
   Loader2,
   Mail,
+  Send,
   ShieldAlert,
   TicketPlus,
   Users,
@@ -72,9 +73,13 @@ export default function FounderMetricsPage() {
   const [mintedCode, setMintedCode] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [waitlist, setWaitlist] = useState<WaitlistRequest[]>([]);
+  const [emailConfigured, setEmailConfigured] = useState(false);
   const [waitlistError, setWaitlistError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [copiedWaitlistId, setCopiedWaitlistId] = useState<string | null>(null);
+  const [emailFeedback, setEmailFeedback] = useState<
+    Record<string, { ok: boolean; text: string }>
+  >({});
 
   useEffect(() => {
     let active = true;
@@ -98,6 +103,7 @@ export default function FounderMetricsPage() {
         try {
           const wlJson = (await waitlistRes.json()) as {
             requests?: WaitlistRequest[];
+            emailConfigured?: boolean;
             error?: string;
           };
           if (!active) return;
@@ -105,6 +111,7 @@ export default function FounderMetricsPage() {
             setWaitlistError(wlJson.error || "Could not load waitlist.");
           } else {
             setWaitlist(wlJson.requests ?? []);
+            setEmailConfigured(Boolean(wlJson.emailConfigured));
             setWaitlistError(null);
           }
         } catch {
@@ -147,6 +154,8 @@ export default function FounderMetricsPage() {
       const json = (await res.json()) as {
         request?: WaitlistRequest;
         invite?: { code: string };
+        emailSent?: boolean;
+        emailError?: string;
         error?: string;
       };
       if (res.ok && json.request) {
@@ -157,8 +166,50 @@ export default function FounderMetricsPage() {
         if (code) {
           await copyWaitlistInvite(req.id, code);
         }
+        if (json.emailSent) {
+          setEmailFeedback((prev) => ({
+            ...prev,
+            [req.id]: { ok: true, text: `Invite emailed to ${req.email}` },
+          }));
+        } else if (json.emailError) {
+          setEmailFeedback((prev) => ({
+            ...prev,
+            [req.id]: {
+              ok: false,
+              text: `Invite created (link copied), but email failed: ${json.emailError}`,
+            },
+          }));
+        }
       } else {
         setWaitlistError(json.error || "Could not generate invite.");
+      }
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function resendWaitlistEmail(req: WaitlistRequest) {
+    setBusyId(req.id);
+    try {
+      const res = await fetch("/api/admin/waitlist", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: req.id, action: "resend" }),
+      });
+      const json = (await res.json()) as { emailSent?: boolean; error?: string };
+      if (res.ok && json.emailSent) {
+        setEmailFeedback((prev) => ({
+          ...prev,
+          [req.id]: { ok: true, text: `Invite re-sent to ${req.email}` },
+        }));
+      } else {
+        setEmailFeedback((prev) => ({
+          ...prev,
+          [req.id]: {
+            ok: false,
+            text: json.error || "Could not resend invite email.",
+          },
+        }));
       }
     } finally {
       setBusyId(null);
@@ -381,10 +432,14 @@ export default function FounderMetricsPage() {
                                 >
                                   {isBusy ? (
                                     <Loader2 className="w-3 h-3 animate-spin" />
+                                  ) : emailConfigured ? (
+                                    <Send className="w-3 h-3" />
                                   ) : (
                                     <TicketPlus className="w-3 h-3" />
                                   )}
-                                  Generate Invite &amp; Copy
+                                  {emailConfigured
+                                    ? "Approve & Send Email"
+                                    : "Generate Invite & Copy"}
                                 </button>
                                 <button
                                   type="button"
@@ -424,21 +479,51 @@ export default function FounderMetricsPage() {
                                     )}
                                   </button>
                                 )}
-                                {inviteUrl && (
-                                  <a
-                                    href={buildInviteMailto(
-                                      req.email,
-                                      inviteUrl
-                                    )}
-                                    className="inline-flex items-center gap-1 rounded-lg bg-accent-soft border border-accent/30 text-accent text-[11px] font-medium px-2.5 py-1.5"
+                                {emailConfigured ? (
+                                  <button
+                                    type="button"
+                                    disabled={isBusy}
+                                    onClick={() =>
+                                      void resendWaitlistEmail(req)
+                                    }
+                                    className="inline-flex items-center gap-1 rounded-lg bg-accent-soft border border-accent/30 text-accent text-[11px] font-medium px-2.5 py-1.5 disabled:opacity-50"
                                   >
-                                    <Mail className="w-3 h-3" />
-                                    Email invite
-                                  </a>
+                                    {isBusy ? (
+                                      <Loader2 className="w-3 h-3 animate-spin" />
+                                    ) : (
+                                      <Send className="w-3 h-3" />
+                                    )}
+                                    Resend email
+                                  </button>
+                                ) : (
+                                  inviteUrl && (
+                                    <a
+                                      href={buildInviteMailto(
+                                        req.email,
+                                        inviteUrl
+                                      )}
+                                      className="inline-flex items-center gap-1 rounded-lg bg-accent-soft border border-accent/30 text-accent text-[11px] font-medium px-2.5 py-1.5"
+                                    >
+                                      <Mail className="w-3 h-3" />
+                                      Email invite
+                                    </a>
+                                  )
                                 )}
                               </>
                             )}
                           </div>
+
+                          {emailFeedback[req.id] && (
+                            <p
+                              className={`text-[11px] pt-0.5 ${
+                                emailFeedback[req.id].ok
+                                  ? "text-accent"
+                                  : "text-warn"
+                              }`}
+                            >
+                              {emailFeedback[req.id].text}
+                            </p>
+                          )}
                         </div>
                       );
                     })}
