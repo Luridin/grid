@@ -4,7 +4,11 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { Suspense, useEffect, useSyncExternalStore } from "react";
 import { motion } from "framer-motion";
-import { applyTheme, getStoredTheme } from "@/lib/theme";
+import {
+  applyTheme,
+  getStoredTheme,
+  isForcedDarkPathname,
+} from "@/lib/theme";
 import { hydrateClientCache } from "@/lib/client-cache";
 import { prewarmAllTabCaches } from "@/lib/prefetch";
 import {
@@ -18,6 +22,7 @@ import {
   useLiveStreaks,
 } from "@/components/LiveStreakProvider";
 import { GuidedTour } from "@/components/GuidedTour";
+import { AvatarLightbox } from "@/components/MemberAvatar";
 import {
   AccountNavIcon,
   HomeNavIcon,
@@ -54,6 +59,11 @@ function MobileShellContent({ children }: { children: React.ReactNode }) {
   const hideNav = HIDE_NAV_PREFIXES.some((prefix) =>
     pathname.startsWith(prefix)
   );
+  const forceDarkRoute = isForcedDarkPathname(pathname);
+
+  useEffect(() => {
+    applyTheme(getStoredTheme(), { forceDark: forceDarkRoute });
+  }, [pathname, forceDarkRoute]);
 
   useEffect(() => {
     if (hideNav) return;
@@ -168,11 +178,12 @@ export function MobileShell({ children }: { children: React.ReactNode }) {
 
   return (
     <LiveStreakProvider>
-      <div className="w-full max-w-[430px] min-h-dvh bg-background flex flex-col relative shadow-[0_0_50px_rgba(11,13,17,0.12)] sm:border-x sm:border-border">
+      <div className="w-full max-w-[430px] min-h-dvh bg-background flex flex-col relative shadow-[0_0_50px_rgba(11,13,17,0.12)] dark:shadow-[0_0_60px_rgba(0,0,0,0.65)] sm:border-x sm:border-border">
         <Suspense
           fallback={<main className="flex-1 flex flex-col">{children}</main>}
         >
           <MobileShellContent>{children}</MobileShellContent>
+          <AvatarLightbox />
         </Suspense>
       </div>
     </LiveStreakProvider>

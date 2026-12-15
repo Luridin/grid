@@ -75,6 +75,25 @@ body {
   font-feature-settings: "cv02", "cv03", "cv04", "cv11";
 }
 
+/* Prevent iOS Safari viewport auto-zoom when focusing any form control */
+@media (hover: none) and (pointer: coarse) {
+  input,
+  textarea,
+  select {
+    font-size: max(16px, 1em);
+  }
+}
+
+/* Keep browser credential autofill dark when html.dark is active */
+html.dark input:-webkit-autofill,
+html.dark input:-webkit-autofill:hover,
+html.dark input:-webkit-autofill:focus {
+  -webkit-text-fill-color: #f4f6fa;
+  -webkit-box-shadow: 0 0 0 1000px #12151c inset;
+  caret-color: #f4f6fa;
+  transition: background-color 9999s ease-in-out 0s;
+}
+
 /* Safe-area helpers for installed iOS/Android PWAs */
 .pb-safe {
   padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
@@ -154,6 +173,25 @@ html.dark .bg-dot-grid-light {
 
 .duo-btn-outline:active:not(:disabled) {
   transform: translateY(2px);
+  border-bottom-width: 0px;
+}
+
+.duo-btn-danger {
+  background: #dc2626;
+  color: #ffffff;
+  border: 1.5px solid #b91c1c;
+  border-bottom-width: 4px;
+  border-radius: 0.9rem;
+  font-weight: 600;
+  transition: transform 80ms ease, border-bottom-width 80ms ease, filter 120ms ease;
+}
+
+.duo-btn-danger:hover:not(:disabled) {
+  filter: brightness(1.06);
+}
+
+.duo-btn-danger:active:not(:disabled) {
+  transform: translateY(3px);
   border-bottom-width: 0px;
 }
 

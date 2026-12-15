@@ -37,6 +37,8 @@ import {
 import { TimelineNavIcon } from "@/components/NavIcons";
 import { GridLogo } from "@/components/GridLogo";
 import { PersonalAnalyticsPanel } from "@/components/PersonalAnalyticsPanel";
+import { ConfirmSheet } from "@/components/ConfirmSheet";
+import { ProfileSkeleton } from "@/components/GridSkeletons";
 import {
   EditProfileSheet,
   SettingsSheet,
@@ -181,6 +183,13 @@ function ProfilePageContent() {
   >(null);
   const activeTab = tabOverride ?? requestedTab;
 
+  function selectProfileTab(nextTab: "timeline" | "analytics") {
+    setTabOverride(nextTab);
+    const nextHref =
+      nextTab === "analytics" ? "/account?tab=analytics" : "/account";
+    router.replace(nextHref, { scroll: false });
+  }
+
   const { hydrateStreaks, setLiveStreak } = useLiveStreaks();
 
   const localDate = useSyncExternalStore(
@@ -192,7 +201,7 @@ function ProfilePageContent() {
   const initialTheme = useSyncExternalStore(
     emptySubscribe,
     getStoredTheme,
-    (): ThemePreference => "light"
+    (): ThemePreference => "dark"
   );
   const [themeOverride, setThemeOverride] = useState<ThemePreference | null>(
     null
@@ -249,6 +258,11 @@ function ProfilePageContent() {
     cachedTimeline?.posts ?? []
   );
   const [deletingPostId, setDeletingPostId] = useState<string | null>(null);
+  const [confirmDeletePostId, setConfirmDeletePostId] = useState<string | null>(
+    null
+  );
+  const [confirmDeleteAccountOpen, setConfirmDeleteAccountOpen] =
+    useState(false);
   const [timelineError, setTimelineError] = useState<string | null>(null);
 
   const [friendsCount, setFriendsCount] = useState(
@@ -573,15 +587,13 @@ function ProfilePageContent() {
 
   // --- Timeline delete ---
   async function handleDeletePost(postId: string) {
-    const confirmed = window.confirm("Delete this post?");
-    if (!confirmed) return;
-
     setTimelineError(null);
     setDeletingPostId(postId);
     try {
       const res = await fetch(`/api/posts/${postId}`, { method: "DELETE" });
       if (res.ok) {
         setPosts((prev) => prev.filter((p) => p.id !== postId));
+        setConfirmDeletePostId(null);
         deleteCached(["feed", "timeline"]);
       } else {
         const data = (await res.json().catch(() => ({}))) as { error?: string };
@@ -606,11 +618,6 @@ function ProfilePageContent() {
   }
 
   async function handleDeleteAccount() {
-    const confirmed = window.confirm(
-      "Permanently delete your Grid account, posts, and logs? This cannot be undone."
-    );
-    if (!confirmed) return;
-
     setDeleting(true);
     const res = await fetch("/api/account", { method: "DELETE" });
     if (res.ok) {
@@ -618,6 +625,7 @@ function ProfilePageContent() {
       clearLocalAvatarOverrides();
       resetPrewarmFlag();
       resetTourSessionCheck();
+      setConfirmDeleteAccountOpen(false);
       setSettingsOpen(false);
       setAuthenticated(false);
       router.push("/");
@@ -628,12 +636,7 @@ function ProfilePageContent() {
   }
 
   if (loading) {
-    return (
-      <div className="flex-1 flex items-center justify-center py-20 text-xs text-muted gap-2">
-        <Loader2 className="w-4 h-4 animate-spin text-grid-blue" />
-        Loading...
-      </div>
-    );
+    return <ProfileSkeleton />;
   }
 
   if (!authenticated) {
@@ -665,16 +668,18 @@ function ProfilePageContent() {
           <MemberAvatar
             seed={userId}
             name={displayName || "Member"}
+            handle={handle}
             avatarUrl={avatarUrl}
             size="lg"
-            className="w-20 h-20 text-xl ring-2 ring-border"
+            isOwnAccountHero
+            className="w-20 h-20 text-xl ring-2 ring-border hover:ring-grid-blue transition"
           />
 
           {/* 3-Column Stats: Posts · Circle (links to /circle) · Streak */}
           <div className="flex-1 grid grid-cols-3 text-center">
             <button
               type="button"
-              onClick={() => setTabOverride("timeline")}
+              onClick={() => selectProfileTab("timeline")}
               className="py-1 rounded-xl hover:bg-surface-muted/60 transition"
             >
               <p className="font-mono text-lg font-bold leading-none text-foreground">
@@ -746,7 +751,7 @@ function ProfilePageContent() {
                 value={statusDraft}
                 onChange={(e) => setStatusDraft(e.target.value.slice(0, 200))}
                 placeholder="What are you focused on right now?"
-                className="w-full bg-transparent text-xs leading-relaxed text-foreground placeholder:text-muted resize-none focus:outline-none"
+                className="w-full bg-transparent text-base leading-relaxed text-foreground placeholder:text-muted resize-none focus:outline-none"
               />
               {statusError && (
                 <p className="text-[11px] text-red-600 dark:text-red-400">
@@ -834,7 +839,7 @@ function ProfilePageContent() {
             <button
               key={id}
               type="button"
-              onClick={() => setTabOverride(id)}
+              onClick={() => selectProfileTab(id)}
               className={`relative py-3 flex items-center justify-center gap-2 text-xs font-semibold transition-colors ${
                 active
                   ? "text-grid-blue"
@@ -891,7 +896,7 @@ function ProfilePageContent() {
                       <button
                         type="button"
                         disabled={deletingPostId === post.id}
-                        onClick={() => void handleDeletePost(post.id)}
+                        onClick={() => setConfirmDeletePostId(post.id)}
                         aria-label="Delete post"
                         className="p-1 text-muted hover:text-red-500 disabled:opacity-40 rounded-lg transition"
                       >
@@ -992,7 +997,7 @@ function ProfilePageContent() {
         }}
         onLogout={() => void handleLogout()}
         deleting={deleting}
-        onDeleteAccount={() => void handleDeleteAccount()}
+        onDeleteAccount={() => setConfirmDeleteAccountOpen(true)}
       />
 
       <EditProfileSheet
@@ -1020,20 +1025,38 @@ function ProfilePageContent() {
           deleteCached(["account", "feed", "circle", "timeline"]);
         }}
       />
+      <ConfirmSheet
+        open={Boolean(confirmDeletePostId)}
+        title="Delete this post?"
+        description="This check-in and its comments will be permanently removed from your circle feed and timeline."
+        confirmLabel="Delete post"
+        busy={Boolean(
+          confirmDeletePostId && deletingPostId === confirmDeletePostId
+        )}
+        onCancel={() => setConfirmDeletePostId(null)}
+        onConfirm={() => {
+          if (confirmDeletePostId) {
+            return handleDeletePost(confirmDeletePostId);
+          }
+        }}
+      />
+
+      <ConfirmSheet
+        open={confirmDeleteAccountOpen}
+        title="Delete your Grid account?"
+        description="This permanently deletes your profile, posts, connections, and habit history. This action cannot be undone."
+        confirmLabel="Delete account"
+        busy={deleting}
+        onCancel={() => setConfirmDeleteAccountOpen(false)}
+        onConfirm={() => handleDeleteAccount()}
+      />
     </div>
   );
 }
 
 export default function ProfilePage() {
   return (
-    <Suspense
-      fallback={
-        <div className="flex-1 flex items-center justify-center py-20 text-xs text-muted gap-2">
-          <Loader2 className="w-4 h-4 animate-spin text-grid-blue" />
-          Loading...
-        </div>
-      }
-    >
+    <Suspense fallback={<ProfileSkeleton />}>
       <ProfilePageContent />
     </Suspense>
   );

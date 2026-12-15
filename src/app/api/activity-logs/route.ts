@@ -138,10 +138,12 @@ export async function POST(request: Request) {
   let finalStatus = requestedStatus;
   if (
     finalStatus === "in_progress" &&
-    amount !== null &&
     effectiveTarget !== null &&
     effectiveTarget > 0 &&
-    amount >= effectiveTarget
+    ((amount !== null && amount >= effectiveTarget) ||
+      (commitment.tracking_method === "duration" &&
+        duration !== null &&
+        duration >= effectiveTarget))
   ) {
     finalStatus = "completed";
   }

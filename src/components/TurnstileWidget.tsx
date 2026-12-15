@@ -36,9 +36,11 @@ export function isAutomatedBrowser(): boolean {
 export function TurnstileWidget({
   onToken,
   resetSignal = 0,
+  theme = "auto",
 }: {
   onToken: (token: string | null) => void;
   resetSignal?: number;
+  theme?: "light" | "dark" | "auto";
 }) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const widgetIdRef = useRef<string | null>(null);
@@ -65,7 +67,7 @@ export function TurnstileWidget({
 
       widgetIdRef.current = window.turnstile.render(containerRef.current, {
         sitekey: SITE_KEY,
-        theme: "auto",
+        theme,
         callback: (token) => onTokenRef.current(token),
         "expired-callback": () => onTokenRef.current(null),
         "error-callback": () => onTokenRef.current(null),
@@ -113,7 +115,7 @@ export function TurnstileWidget({
         widgetIdRef.current = null;
       }
     };
-  }, []);
+  }, [theme]);
 
   useEffect(() => {
     if (resetSignal > 0 && widgetIdRef.current && window.turnstile) {

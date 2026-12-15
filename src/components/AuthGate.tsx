@@ -2,15 +2,23 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { motion } from "framer-motion";
 import { ArrowRight } from "lucide-react";
 import { AnimatedGridLogo } from "@/components/GridLogo";
 import { GRID_SPRING } from "@/components/UserIdentity";
+import { applyTheme, getStoredTheme } from "@/lib/theme";
 
 export function AuthGate() {
   const router = useRouter();
   const [inviteCode, setInviteCode] = useState("");
+
+  useEffect(() => {
+    applyTheme(getStoredTheme(), { forceDark: true });
+    return () => {
+      applyTheme(getStoredTheme());
+    };
+  }, []);
 
   function handleInviteSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -20,13 +28,16 @@ export function AuthGate() {
   }
 
   return (
-    <div className="flex-1 flex flex-col justify-between px-5 pt-safe pb-10">
+    <div
+      style={{ colorScheme: "dark" }}
+      className="flex-1 flex flex-col justify-between px-5 pt-safe pb-10 bg-[#090b0f] text-[#f4f6fa]"
+    >
       <div className="pt-8 space-y-6">
         <motion.div
           initial={{ opacity: 0, y: 14, scale: 0.98 }}
           animate={{ opacity: 1, y: 0, scale: 1 }}
           transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
-          className="relative overflow-hidden rounded-3xl bg-obsidian text-white bg-dot-grid-dark border border-white/10 p-6 shadow-[0_18px_40px_rgba(11,13,17,0.28)] space-y-5"
+          className="relative overflow-hidden rounded-3xl bg-[#12151c] text-white bg-dot-grid-dark border border-[#222834] p-6 shadow-[0_24px_56px_rgba(0,0,0,0.55),inset_0_1px_0_rgba(255,255,255,0.06)] space-y-5"
         >
           <motion.div
             aria-hidden="true"
@@ -75,7 +86,7 @@ export function AuthGate() {
             value={inviteCode}
             onChange={(e) => setInviteCode(e.target.value)}
             placeholder="Enter invite code"
-            className="w-full rounded-2xl border border-border bg-surface px-4 py-3.5 text-sm font-mono focus:outline-none focus:border-grid-blue focus:ring-2 focus:ring-grid-blue/15 transition"
+            className="w-full rounded-2xl border border-[#222834] bg-[#12151c] text-[#f4f6fa] placeholder:text-[#8b94a5] px-4 py-3.5 text-base font-mono focus:outline-none focus:border-[#3b82f6] focus:ring-2 focus:ring-[#3b82f6]/20 transition"
           />
           <button
             type="submit"
@@ -95,9 +106,9 @@ export function AuthGate() {
       >
         <Link
           href="/login"
-          className="text-xs font-semibold text-muted hover:text-foreground transition"
+          className="text-xs font-semibold text-[#8b94a5] hover:text-white transition"
         >
-          Already a member? <span className="text-grid-blue">Sign in</span>
+          Already a member? <span className="text-[#60a5fa]">Sign in</span>
         </Link>
       </motion.div>
     </div>

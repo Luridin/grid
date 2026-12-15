@@ -199,7 +199,7 @@ function InviteJoinContent({
 
       {validation.state === "invalid" && (
         <div className="my-auto bg-surface border border-border rounded-2xl p-5 space-y-3 text-center">
-          <div className="w-10 h-10 rounded-full bg-red-50 text-red-600 flex items-center justify-center mx-auto">
+          <div className="w-10 h-10 rounded-full bg-red-50 text-red-600 dark:bg-red-950/50 dark:text-red-400 flex items-center justify-center mx-auto">
             <AlertCircle className="w-5 h-5" />
           </div>
           <h1 className="text-lg font-semibold">Invitation unavailable</h1>
@@ -287,7 +287,7 @@ function InviteJoinContent({
                 value={displayName}
                 onChange={(e) => setDisplayName(e.target.value)}
                 placeholder="Your name"
-                className="w-full rounded-xl border border-border bg-surface px-3.5 py-2.5 text-sm focus:outline-none focus:border-foreground"
+                className="w-full rounded-xl border border-border bg-surface px-3.5 py-2.5 text-base focus:outline-none focus:border-foreground"
               />
               <input
                 type="text"
@@ -295,7 +295,7 @@ function InviteJoinContent({
                 value={handle}
                 onChange={(e) => setHandle(e.target.value)}
                 placeholder="Handle (e.g. ananya)"
-                className="w-full rounded-xl border border-border bg-surface px-3.5 py-2.5 text-sm font-mono focus:outline-none focus:border-foreground"
+                className="w-full rounded-xl border border-border bg-surface px-3.5 py-2.5 text-base font-mono focus:outline-none focus:border-foreground"
               />
               <input
                 type="email"
@@ -303,7 +303,7 @@ function InviteJoinContent({
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="Email address"
-                className="w-full rounded-xl border border-border bg-surface px-3.5 py-2.5 text-sm focus:outline-none focus:border-foreground"
+                className="w-full rounded-xl border border-border bg-surface px-3.5 py-2.5 text-base focus:outline-none focus:border-foreground"
               />
               <input
                 type="password"
@@ -312,7 +312,7 @@ function InviteJoinContent({
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="Create a password (8+ chars)"
-                className="w-full rounded-xl border border-border bg-surface px-3.5 py-2.5 text-sm focus:outline-none focus:border-foreground"
+                className="w-full rounded-xl border border-border bg-surface px-3.5 py-2.5 text-base focus:outline-none focus:border-foreground"
               />
             </div>
 
@@ -342,7 +342,7 @@ function InviteJoinContent({
             </div>
 
             {formError && (
-              <p className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-xl p-3">
+              <p className="text-xs text-red-700 bg-red-50 border border-red-200 dark:bg-red-950/45 dark:border-red-900/60 dark:text-red-300 rounded-xl p-3">
                 {formError}
               </p>
             )}
@@ -350,6 +350,7 @@ function InviteJoinContent({
             <TurnstileWidget
               onToken={setTurnstileToken}
               resetSignal={turnstileReset}
+              theme="dark"
             />
 
             <button

@@ -10,7 +10,7 @@ export const metadata: Metadata = {
   manifest: "/manifest-v2.json",
   appleWebApp: {
     capable: true,
-    statusBarStyle: "default",
+    statusBarStyle: "black-translucent",
     title: "Grid",
   },
   formatDetection: {
@@ -29,17 +29,15 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
-  maximumScale: 1,
-  userScalable: false,
   viewportFit: "cover",
-  themeColor: "#0b0d11",
+  themeColor: "#090b0f",
 };
 
-const THEME_INIT_SCRIPT = `(function(){try{var t=localStorage.getItem('grid-theme');var d=t==='dark'||(t==='system'&&window.matchMedia('(prefers-color-scheme: dark)').matches);if(d){document.documentElement.classList.add('dark');var m=document.querySelector('meta[name="theme-color"]');if(m)m.setAttribute('content','#090b0f');}}catch(e){}})();`;
+const THEME_INIT_SCRIPT = `(function(){try{var p=location.pathname||'';var authDark=p.indexOf('/login')===0||p.indexOf('/invite')===0;var t=localStorage.getItem('grid-theme');var d=authDark||!t||t==='dark'||(t==='system'&&window.matchMedia('(prefers-color-scheme: dark)').matches);document.documentElement.classList.toggle('dark',d);var c=d?'#090b0f':'#f5f7fa';var ms=document.querySelectorAll('meta[name="theme-color"]');for(var i=0;i<ms.length;i++){ms[i].setAttribute('content',c);}}catch(e){}})();`;
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="en" className="h-full antialiased" suppressHydrationWarning>
+    <html lang="en" className="dark h-full antialiased" suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
       </head>

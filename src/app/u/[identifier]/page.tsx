@@ -10,14 +10,15 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { AnimatePresence, motion } from "framer-motion";
-import { ArrowLeft, BarChart3, Loader2, Lock, X } from "lucide-react";
+import { motion } from "framer-motion";
+import { ArrowLeft, BarChart3, Lock } from "lucide-react";
 import { AuthGate } from "@/components/AuthGate";
 import { MemberAvatar } from "@/components/MemberAvatar";
 import { GridLogo } from "@/components/GridLogo";
 import { GRID_SPRING, StreakPill, UserIdentity } from "@/components/UserIdentity";
 import { TimelineNavIcon } from "@/components/NavIcons";
 import { AnalyticsView } from "@/components/PersonalAnalyticsPanel";
+import { ProfileSkeleton } from "@/components/GridSkeletons";
 import { useLiveStreaks } from "@/components/LiveStreakProvider";
 import {
   getCached,
@@ -118,7 +119,6 @@ function MemberProfileContent({
     cached ?? null
   );
   const [activeTab, setActiveTab] = useState<ProfileTab>("timeline");
-  const [photoLightboxOpen, setPhotoLightboxOpen] = useState(false);
 
   const loadMember = useCallback(
     async (dateStr: string) => {
@@ -162,12 +162,7 @@ function MemberProfileContent({
   }, [localDate, loadMember]);
 
   if (loading) {
-    return (
-      <div className="flex-1 flex items-center justify-center py-20 text-xs text-muted gap-2">
-        <Loader2 className="w-4 h-4 animate-spin text-grid-blue" />
-        Loading profile...
-      </div>
-    );
+    return <ProfileSkeleton isMemberView />;
   }
 
   if (payload && !payload.authenticated) {
@@ -242,27 +237,14 @@ function MemberProfileContent({
       {/* Instagram-Style Member Hero */}
       <section className="px-5 pt-5 pb-4 space-y-3.5">
         <div className="flex items-center gap-5">
-          <button
-            type="button"
-            disabled={!member.avatarUrl}
-            onClick={() => {
-              if (member.avatarUrl) setPhotoLightboxOpen(true);
-            }}
-            aria-label={
-              member.avatarUrl
-                ? `View ${member.displayName}'s profile picture`
-                : undefined
-            }
-            className="shrink-0 rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-grid-blue disabled:cursor-default"
-          >
-            <MemberAvatar
-              seed={member.id}
-              name={member.displayName}
-              avatarUrl={member.avatarUrl}
-              size="lg"
-              className="w-20 h-20 text-xl ring-2 ring-border"
-            />
-          </button>
+          <MemberAvatar
+            seed={member.id}
+            name={member.displayName}
+            handle={member.handle}
+            avatarUrl={member.avatarUrl}
+            size="lg"
+            className="w-20 h-20 text-xl ring-2 ring-border hover:ring-grid-blue transition"
+          />
 
           <div className="flex-1 grid grid-cols-3 text-center">
             <button
@@ -443,6 +425,7 @@ function MemberProfileContent({
                               <MemberAvatar
                                 seed={r.authorId}
                                 name={r.authorName}
+                                handle={r.authorHandle}
                                 avatarUrl={r.authorAvatarUrl}
                                 size="xs"
                               />
@@ -483,49 +466,6 @@ function MemberProfileContent({
           />
         )}
       </div>
-
-      {/* Full-size Profile Photo Lightbox */}
-      <AnimatePresence>
-        {photoLightboxOpen && member.avatarUrl && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            onClick={() => setPhotoLightboxOpen(false)}
-            className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-6"
-          >
-            <motion.div
-              initial={{ scale: 0.9, opacity: 0 }}
-              animate={{ scale: 1, opacity: 1 }}
-              exit={{ scale: 0.92, opacity: 0 }}
-              transition={GRID_SPRING}
-              onClick={(e) => e.stopPropagation()}
-              className="relative max-w-[300px] w-full flex flex-col items-center gap-3"
-            >
-              <button
-                type="button"
-                onClick={() => setPhotoLightboxOpen(false)}
-                aria-label="Close photo"
-                className="self-end p-2 rounded-full bg-white/10 text-white hover:bg-white/20 transition"
-              >
-                <X className="w-4 h-4" />
-              </button>
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={member.avatarUrl}
-                alt={member.displayName}
-                className="w-64 h-64 rounded-full object-cover ring-4 ring-white/15 shadow-2xl"
-              />
-              <p className="text-sm font-semibold text-white">
-                {member.displayName}{" "}
-                <span className="font-mono text-xs text-white/60">
-                  @{member.handle}
-                </span>
-              </p>
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
     </div>
   );
 }
@@ -536,14 +476,7 @@ export default function MemberProfilePage({
   params: Promise<{ identifier: string }>;
 }) {
   return (
-    <Suspense
-      fallback={
-        <div className="flex-1 flex items-center justify-center py-20 text-xs text-muted gap-2">
-          <Loader2 className="w-4 h-4 animate-spin text-grid-blue" />
-          Loading profile...
-        </div>
-      }
-    >
+    <Suspense fallback={<ProfileSkeleton isMemberView />}>
       <MemberProfileContent params={params} />
     </Suspense>
   );

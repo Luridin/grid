@@ -3,9 +3,10 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
-import { ArrowLeft, Bell, Loader2 } from "lucide-react";
+import { ArrowLeft, Bell } from "lucide-react";
 import { AuthGate } from "@/components/AuthGate";
 import { GridLogo } from "@/components/GridLogo";
+import { NotificationsSkeleton } from "@/components/GridSkeletons";
 import { MemberAvatar } from "@/components/MemberAvatar";
 import { UserIdentity } from "@/components/UserIdentity";
 import { useLiveStreaks } from "@/components/LiveStreakProvider";
@@ -106,12 +107,7 @@ export default function NotificationsPage() {
   }, [loadNotifications]);
 
   if (loading) {
-    return (
-      <div className="flex-1 flex items-center justify-center py-20 text-xs text-muted gap-2">
-        <Loader2 className="w-4 h-4 animate-spin text-grid-blue" />
-        Loading notifications...
-      </div>
-    );
+    return <NotificationsSkeleton />;
   }
 
   if (!authenticated) {
@@ -158,7 +154,11 @@ export default function NotificationsPage() {
               const href =
                 n.kind === "intro_request" || n.kind === "intro_accepted"
                   ? "/circle"
-                  : "/";
+                  : n.kind === "nudge"
+                    ? "/today"
+                    : n.postId
+                      ? `/?post=${encodeURIComponent(n.postId)}`
+                      : "/";
 
               return (
                 <li
@@ -172,6 +172,7 @@ export default function NotificationsPage() {
                     <MemberAvatar
                       seed={n.actorId}
                       name={n.actorName}
+                      handle={n.actorHandle}
                       avatarUrl={n.actorAvatarUrl}
                       size="sm"
                     />

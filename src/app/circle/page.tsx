@@ -19,6 +19,8 @@ import { UserIdentity } from "@/components/UserIdentity";
 import { MemberAvatar } from "@/components/MemberAvatar";
 import { GridLogo } from "@/components/GridLogo";
 import { IntroduceFriendsModal } from "@/components/ProfileModals";
+import { ConfirmSheet } from "@/components/ConfirmSheet";
+import { CircleSkeleton } from "@/components/GridSkeletons";
 import {
   getCached,
   readPersistedCache,
@@ -86,6 +88,8 @@ export default function CirclePage() {
   const [notice, setNotice] = useState<string | null>(null);
   const [introOpen, setIntroOpen] = useState(false);
   const [respondingId, setRespondingId] = useState<string | null>(null);
+  const [friendToBlock, setFriendToBlock] = useState<FriendRow | null>(null);
+  const [blockingBusy, setBlockingBusy] = useState(false);
 
   const loadCircle = useCallback(async () => {
     try {
@@ -184,15 +188,18 @@ export default function CirclePage() {
   }
 
   async function blockFriend(friend: FriendRow) {
-    const confirmed = window.confirm(
-      `Block ${friend.displayName}? They will lose access to your posts and live streak.`
-    );
-    if (!confirmed) return;
-
-    const res = await fetch(`/api/connections/${friend.id}`, {
-      method: "PATCH",
-    });
-    if (res.ok) await loadCircle();
+    setBlockingBusy(true);
+    try {
+      const res = await fetch(`/api/connections/${friend.id}`, {
+        method: "PATCH",
+      });
+      if (res.ok) {
+        setFriendToBlock(null);
+        await loadCircle();
+      }
+    } finally {
+      setBlockingBusy(false);
+    }
   }
 
   async function copyLink(code: string) {
@@ -208,12 +215,7 @@ export default function CirclePage() {
   }
 
   if (loading) {
-    return (
-      <div className="flex-1 flex items-center justify-center py-20 text-xs text-muted gap-2">
-        <Loader2 className="w-4 h-4 animate-spin text-grid-blue" />
-        Loading...
-      </div>
-    );
+    return <CircleSkeleton />;
   }
 
   if (!authenticated) {
@@ -373,6 +375,7 @@ export default function CirclePage() {
                     <MemberAvatar
                       seed={intro.otherUserId}
                       name={intro.otherName}
+                      handle={intro.otherHandle}
                       avatarUrl={intro.otherAvatarUrl}
                       size="md"
                     />
@@ -448,6 +451,7 @@ export default function CirclePage() {
                     <MemberAvatar
                       seed={friend.id}
                       name={friend.displayName}
+                      handle={friend.handle}
                       avatarUrl={friend.avatarUrl}
                       size="md"
                       className="group-hover:ring-grid-blue transition"
@@ -475,7 +479,7 @@ export default function CirclePage() {
                     </button>
                     <button
                       type="button"
-                      onClick={() => void blockFriend(friend)}
+                      onClick={() => setFriendToBlock(friend)}
                       aria-label={`Block ${friend.displayName}`}
                       title="Block"
                       className="p-1.5 text-muted hover:text-red-500 rounded-lg transition"
@@ -495,6 +499,22 @@ export default function CirclePage() {
         onClose={() => setIntroOpen(false)}
         friends={friends}
         onSuccess={(msg) => setNotice(msg)}
+      />
+
+      <ConfirmSheet
+        open={Boolean(friendToBlock)}
+        title={
+          friendToBlock ? `Block ${friendToBlock.displayName}?` : "Block member?"
+        }
+        description="They will immediately lose access to your posts, timeline, and live streak."
+        confirmLabel="Block member"
+        busy={blockingBusy}
+        onCancel={() => setFriendToBlock(null)}
+        onConfirm={() => {
+          if (friendToBlock) {
+            return blockFriend(friendToBlock);
+          }
+        }}
       />
     </div>
   );

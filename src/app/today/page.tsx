@@ -6,6 +6,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import confetti from "canvas-confetti";
 import {
   AlertTriangle,
+  BarChart3,
   CalendarClock,
   Check,
   Clock,
@@ -24,7 +25,6 @@ import {
   ActivityIcon,
   type EditableCommitment,
 } from "@/components/ActivityFormModal";
-import { PersonalAnalyticsPanel } from "@/components/PersonalAnalyticsPanel";
 import { useLiveStreaks } from "@/components/LiveStreakProvider";
 import {
   GRID_SPRING,
@@ -33,13 +33,17 @@ import {
 } from "@/components/UserIdentity";
 import { MemberAvatar } from "@/components/MemberAvatar";
 import { GridLogo } from "@/components/GridLogo";
+import { ConfirmSheet } from "@/components/ConfirmSheet";
+import { TodaySkeleton } from "@/components/GridSkeletons";
 import { playDailyCompleteChime, playHabitPop } from "@/lib/sound";
 import {
+  deleteCached,
   getCached,
   readPersistedCache,
   setCached,
 } from "@/lib/client-cache";
 import { triggerFirstTimeTourIfNeeded } from "@/lib/guided-tour";
+import { useTextInputFocused } from "@/lib/use-input-focused";
 import type { TrackingMethod } from "@/lib/activities";
 import type { DailySummaryRow, UserStreakRow } from "@/lib/gamification";
 import type { LiveStreakBadgeData } from "@/lib/live-streaks";
@@ -125,6 +129,34 @@ function getLocalDayOfWeek() {
   return new Date().getDay();
 }
 
+function formatShortTileDate(iso: string, todayIso: string) {
+  if (iso === todayIso) return "Today";
+  const [y, m, d] = iso.split("-").map(Number);
+  if (!y || !m || !d) return iso;
+  return new Intl.DateTimeFormat("en-IN", {
+    day: "numeric",
+    month: "short",
+    timeZone: "UTC",
+  }).format(new Date(Date.UTC(y, m - 1, d)));
+}
+
+function formatDayTileStatus(status: Last7DayTile["status"]) {
+  switch (status) {
+    case "COMPLETED":
+      return "Perfect Day";
+    case "RECOVERED":
+      return "Recovered";
+    case "PARTIAL":
+      return "Partial";
+    case "REST_DAY":
+      return "Rest Day";
+    case "MISSED":
+      return "Missed";
+    default:
+      return "In Progress";
+  }
+}
+
 function fireGridConfetti() {
   try {
     confetti({
@@ -171,8 +203,8 @@ export default function TodayPage() {
     () => 1
   );
 
-  const [tab, setTab] = useState<"daily" | "analytics">("daily");
   const [loggingYesterday, setLoggingYesterday] = useState(false);
+  const [selected7DayDate, setSelected7DayDate] = useState<string | null>(null);
   const cachedToday = getCached<TodayPayload>("today");
   const [loading, setLoading] = useState(!cachedToday);
   const [authenticated, setAuthenticated] = useState(
@@ -226,12 +258,12 @@ export default function TodayPage() {
 
   const [savingId, setSavingId] = useState<string | null>(null);
   const [resettingAll, setResettingAll] = useState(false);
+  const [confirmResetOpen, setConfirmResetOpen] = useState(false);
   const [recovering, setRecovering] = useState(false);
   const [sharedIds, setSharedIds] = useState<Record<string, boolean>>({});
   const [nudgeSentTo, setNudgeSentTo] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [infoNotice, setInfoNotice] = useState<string | null>(null);
-  const [analyticsRefreshKey, setAnalyticsRefreshKey] = useState(0);
 
   const [xpToast, setXpToast] = useState<{ id: number; label: string } | null>(
     null
@@ -243,6 +275,7 @@ export default function TodayPage() {
   } | null>(null);
 
   const [modalOpen, setModalOpen] = useState(false);
+  const inputFocused = useTextInputFocused();
   const [editingCommitment, setEditingCommitment] =
     useState<EditableCommitment | null>(null);
 
@@ -360,11 +393,17 @@ export default function TodayPage() {
       overrides?.amount !== undefined
         ? overrides.amount
         : (existingLog?.amount ?? null);
+    const nextDuration =
+      overrides?.durationMinutes !== undefined
+        ? overrides.durationMinutes
+        : (existingLog?.duration_minutes ?? null);
     const optimisticStatus =
       status === "in_progress" &&
-      nextAmount !== null &&
       lockedTarget > 0 &&
-      nextAmount >= lockedTarget
+      ((nextAmount !== null && nextAmount >= lockedTarget) ||
+        (commitment.tracking_method === "duration" &&
+          nextDuration !== null &&
+          nextDuration >= lockedTarget))
         ? "completed"
         : status;
     const willBeDone = optimisticStatus === "completed";
@@ -375,10 +414,7 @@ export default function TodayPage() {
       local_date: activeDate,
       status: optimisticStatus,
       originally_missed: existingLog?.originally_missed ?? false,
-      duration_minutes:
-        overrides?.durationMinutes !== undefined
-          ? overrides.durationMinutes
-          : (existingLog?.duration_minutes ?? null),
+      duration_minutes: nextDuration,
       amount: nextAmount,
       notes: existingLog?.notes ?? null,
     };
@@ -564,7 +600,7 @@ export default function TodayPage() {
         });
       }
 
-      setAnalyticsRefreshKey((k) => k + 1);
+      deleteCached(["analytics"]);
 
       if (data.justCompletedDay) {
         if (!optimisticPerfectTriggered) {
@@ -606,6 +642,29 @@ export default function TodayPage() {
     await saveActivityLog(commitment, status, { amount: nextAmount });
   }
 
+  async function adjustDuration(commitment: EditableCommitment, delta: number) {
+    const existingLog = activeLogs[commitment.id];
+    const lockedTarget =
+      activeSummary?.locked_targets?.[commitment.id] ??
+      commitment.daily_target ??
+      0;
+    const isAlreadyDone =
+      existingLog?.status === "completed" ||
+      existingLog?.status === "recovered";
+    const current =
+      existingLog?.duration_minutes ??
+      (isAlreadyDone && lockedTarget > 0 ? lockedTarget : 0);
+    const nextMinutes = Math.max(0, Math.round(current + delta));
+    const status =
+      (lockedTarget > 0 && nextMinutes >= lockedTarget) ||
+      (lockedTarget === 0 && nextMinutes > 0)
+        ? "completed"
+        : "in_progress";
+    await saveActivityLog(commitment, status, {
+      durationMinutes: nextMinutes > 0 ? nextMinutes : null,
+    });
+  }
+
   async function rescheduleStrength(commitment: EditableCommitment) {
     if (!localDate) return;
     setSavingId(commitment.id);
@@ -629,7 +688,7 @@ export default function TodayPage() {
         setFeedback(data.error || "Could not reschedule workout.");
       } else {
         setInfoNotice(`Moved to ${data.rescheduledTo}.`);
-        setAnalyticsRefreshKey((k) => k + 1);
+        deleteCached(["analytics"]);
         await loadToday(localDate, localHour);
       }
     } finally {
@@ -655,7 +714,7 @@ export default function TodayPage() {
         setFeedback(data.error || "Could not recover streak.");
       } else {
         setInfoNotice(`Restored · ${data.recoveredDate} marked recovered.`);
-        setAnalyticsRefreshKey((k) => k + 1);
+        deleteCached(["analytics"]);
         await loadToday(localDate, localHour);
       }
     } finally {
@@ -717,10 +776,6 @@ export default function TodayPage() {
 
   async function resetAllActivities() {
     if (!localDate) return;
-    const confirmed = window.confirm(
-      "Clear all active habits and reset your current streak to 0? Past analytics logs stay saved."
-    );
-    if (!confirmed) return;
 
     setResettingAll(true);
     try {
@@ -731,7 +786,8 @@ export default function TodayPage() {
       });
       if (res.ok) {
         setCelebration(null);
-        setAnalyticsRefreshKey((k) => k + 1);
+        setConfirmResetOpen(false);
+        deleteCached(["analytics"]);
         await loadToday(localDate, localHour);
       }
     } finally {
@@ -740,12 +796,7 @@ export default function TodayPage() {
   }
 
   if (loading) {
-    return (
-      <div className="flex-1 flex items-center justify-center py-20 text-xs text-muted gap-2">
-        <Loader2 className="w-4 h-4 animate-spin text-grid-blue" />
-        Loading...
-      </div>
-    );
+    return <TodaySkeleton />;
   }
 
   if (!authenticated) {
@@ -785,16 +836,27 @@ export default function TodayPage() {
       log?.status === "completed" || log?.status === "recovered";
     const isRescheduled = log?.status === "rescheduled";
     const method: TrackingMethod = c.tracking_method || "checkbox";
-    const stepInc = c.step_increment || 1;
+    const isNumeric = method === "quantity" || method === "counter";
+    const isDuration = method === "duration";
+    const stepInc = c.step_increment || (isDuration ? 5 : 1);
     const lockedTarget =
       activeSummary?.locked_targets?.[c.id] ?? c.daily_target ?? 0;
     const currentAmount = log?.amount ?? 0;
-    const isNumeric = method === "quantity" || method === "counter";
+    const currentDuration =
+      log?.duration_minutes ??
+      (isCompleted && isDuration && lockedTarget > 0 ? lockedTarget : 0);
+    const durationChipUnit = (c.target_unit || "min")
+      .toLowerCase()
+      .startsWith("min")
+      ? "m"
+      : ` ${c.target_unit}`;
     const fillPct = isCompleted
       ? 100
       : isNumeric && lockedTarget > 0
         ? Math.min(100, Math.round((currentAmount / lockedTarget) * 100))
-        : 0;
+        : isDuration && lockedTarget > 0
+          ? Math.min(100, Math.round((currentDuration / lockedTarget) * 100))
+          : 0;
     const isStrength = c.activity_type === "resistance_training";
 
     let subtitle = "";
@@ -804,8 +866,8 @@ export default function TodayPage() {
       subtitle = "Moved to tomorrow";
     } else if (isNumeric) {
       subtitle = `${currentAmount.toLocaleString()} / ${lockedTarget > 0 ? lockedTarget.toLocaleString() : "—"} ${c.target_unit || ""}`.trim();
-    } else if (method === "duration" && lockedTarget > 0) {
-      subtitle = `${log?.duration_minutes ?? lockedTarget} ${c.target_unit || "min"}`;
+    } else if (isDuration) {
+      subtitle = `${currentDuration.toLocaleString()} / ${lockedTarget > 0 ? lockedTarget.toLocaleString() : "—"} ${c.target_unit || "min"}`.trim();
     } else if (!isScheduledToday) {
       subtitle = "Rest day";
     }
@@ -818,8 +880,11 @@ export default function TodayPage() {
         });
       } else {
         void saveActivityLog(c, "completed", {
-          durationMinutes:
-            method === "duration" && lockedTarget > 0 ? lockedTarget : null,
+          durationMinutes: isDuration
+            ? currentDuration >= lockedTarget && currentDuration > 0
+              ? currentDuration
+              : lockedTarget || stepInc
+            : null,
           amount: isNumeric
             ? currentAmount >= lockedTarget
               ? currentAmount
@@ -901,20 +966,34 @@ export default function TodayPage() {
           {/* Right action zone */}
           <div className="flex items-center gap-1.5 shrink-0">
             {isCompleted && log ? (
-              <button
-                type="button"
-                disabled={Boolean(sharedIds[c.id])}
-                onClick={() => void shareCheckin(c, log)}
-                aria-label={`Share ${c.title} check-in`}
-                className={`px-2.5 py-1.5 rounded-full text-[11px] font-semibold inline-flex items-center gap-1 transition ${
-                  sharedIds[c.id]
-                    ? "bg-grid-blue-soft text-grid-blue opacity-70"
-                    : "bg-surface border border-border text-foreground hover:border-grid-blue/40"
-                }`}
-              >
-                <Share2 className="w-3 h-3" />
-                {sharedIds[c.id] ? "Shared" : "Share"}
-              </button>
+              <>
+                {isDuration && (
+                  <button
+                    type="button"
+                    onClick={() => void adjustDuration(c, stepInc)}
+                    aria-label={`Add ${stepInc} ${c.target_unit || "min"} to ${c.title}`}
+                    className="px-2 py-1.5 rounded-full border border-border bg-surface text-[11px] font-mono font-semibold text-grid-blue hover:border-grid-blue/50 active:scale-90 transition inline-flex items-center gap-0.5"
+                  >
+                    <Plus className="w-3 h-3" strokeWidth={2.5} />
+                    {stepInc}
+                    {durationChipUnit}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  disabled={Boolean(sharedIds[c.id])}
+                  onClick={() => void shareCheckin(c, log)}
+                  aria-label={`Share ${c.title} check-in`}
+                  className={`px-2.5 py-1.5 rounded-full text-[11px] font-semibold inline-flex items-center gap-1 transition ${
+                    sharedIds[c.id]
+                      ? "bg-grid-blue-soft text-grid-blue opacity-70"
+                      : "bg-surface border border-border text-foreground hover:border-grid-blue/40"
+                  }`}
+                >
+                  <Share2 className="w-3 h-3" />
+                  {sharedIds[c.id] ? "Shared" : "Share"}
+                </button>
+              </>
             ) : isNumeric ? (
               <>
                 {currentAmount > 0 && (
@@ -934,6 +1013,28 @@ export default function TodayPage() {
                 >
                   <Plus className="w-3 h-3" strokeWidth={2.75} />
                   {stepInc}
+                </button>
+              </>
+            ) : isDuration ? (
+              <>
+                {currentDuration > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => void adjustDuration(c, -stepInc)}
+                    aria-label={`Subtract ${stepInc} ${c.target_unit || "min"}`}
+                    className="w-8 h-8 rounded-full border border-border bg-surface text-muted hover:text-foreground flex items-center justify-center active:scale-90 transition"
+                  >
+                    <Minus className="w-3.5 h-3.5" />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => void adjustDuration(c, stepInc)}
+                  className="duo-btn-blue px-3 py-1.5 text-xs font-mono inline-flex items-center gap-0.5"
+                >
+                  <Plus className="w-3 h-3" strokeWidth={2.75} />
+                  {stepInc}
+                  {durationChipUnit}
                 </button>
               </>
             ) : isStrength &&
@@ -956,43 +1057,26 @@ export default function TodayPage() {
     );
   }
 
+  const selected7DayTile = selected7DayDate
+    ? (last7Days.find((d) => d.date === selected7DayDate) ?? null)
+    : null;
+
   return (
     <div className="flex flex-col">
-      {/* Crisp Minimal Header */}
-      <header className="sticky top-0 z-30 bg-background/85 backdrop-blur-xl border-b border-border/70 px-5 pt-safe pb-3 space-y-3">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-1.5">
-            <GridLogo className="w-[18px] h-6 text-foreground" />
-            <h1 className="text-xl font-bold tracking-[-0.04em]">GRID</h1>
-          </div>
+      {/* Crisp Minimal Single-Row Header */}
+      <header className="sticky top-0 z-30 bg-background/85 backdrop-blur-xl border-b border-border/70 px-5 pt-safe pb-3 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5">
+          <GridLogo className="w-[18px] h-6 text-foreground" />
+          <h1 className="text-xl font-bold tracking-[-0.04em]">GRID</h1>
         </div>
 
-        {/* Sleek Segmented Control */}
-        <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-surface-muted">
-          {(["daily", "analytics"] as const).map((mode) => (
-            <button
-              key={mode}
-              type="button"
-              onClick={() => setTab(mode)}
-              className={`relative py-1.5 rounded-lg text-xs font-semibold transition-colors ${
-                tab === mode
-                  ? "text-foreground"
-                  : "text-muted hover:text-foreground"
-              }`}
-            >
-              {tab === mode && (
-                <motion.span
-                  layoutId="today-tab-pill"
-                  transition={GRID_SPRING}
-                  className="absolute inset-0 rounded-lg bg-surface shadow-xs"
-                />
-              )}
-              <span className="relative z-10">
-                {mode === "daily" ? "Checklist" : "Analytics"}
-              </span>
-            </button>
-          ))}
-        </div>
+        <Link
+          href="/account?tab=analytics"
+          className="inline-flex items-center gap-1.5 rounded-full border border-border bg-surface px-3 py-1.5 text-xs font-semibold text-foreground hover:border-grid-blue/50 active:scale-95 transition shrink-0"
+        >
+          <BarChart3 className="w-3.5 h-3.5 text-grid-blue" />
+          <span>Analytics</span>
+        </Link>
       </header>
 
       <div className="px-4 pt-4 pb-24 space-y-5">
@@ -1015,13 +1099,7 @@ export default function TodayPage() {
           </div>
         )}
 
-        {tab === "analytics" ? (
-          <PersonalAnalyticsPanel
-            localDate={localDate}
-            refreshKey={analyticsRefreshKey}
-          />
-        ) : (
-          <>
+        <>
             {/* Obsidian Performance Club Hero Card */}
             <section
               className={`rounded-3xl p-5 text-white border transition-all duration-500 shadow-[0_14px_34px_rgba(11,13,17,0.22)] space-y-5 ${
@@ -1116,41 +1194,102 @@ export default function TodayPage() {
                 </div>
               )}
 
-              {/* 7-Day Honest Strip */}
+              {/* Interactive 7-Day Honest Strip */}
               {last7Days.length > 0 && (
-                <div className="grid grid-cols-7 gap-1.5 pt-1">
-                  {last7Days.map((day) => {
-                    const isToday = day.date === localDate;
-                    const done =
-                      day.status === "COMPLETED" || day.status === "RECOVERED";
-                    return (
-                      <div
-                        key={day.date}
-                        className={`flex flex-col items-center py-1.5 rounded-xl text-[10px] font-mono transition ${
-                          done
-                            ? isPerfectDay
-                              ? "bg-white/25 text-white font-bold"
-                              : "bg-grid-blue text-white font-bold"
-                            : isToday
-                              ? "bg-white/15 text-white ring-1 ring-white/30"
-                              : "bg-white/5 text-white/45"
-                        }`}
+                <div className="space-y-2 pt-1">
+                  <div className="grid grid-cols-7 gap-1.5">
+                    {last7Days.map((day) => {
+                      const isToday = day.date === localDate;
+                      const isSelected = selected7DayDate === day.date;
+                      const done =
+                        day.status === "COMPLETED" ||
+                        day.status === "RECOVERED";
+                      return (
+                        <button
+                          key={day.date}
+                          type="button"
+                          onClick={() => {
+                            playHabitPop();
+                            setSelected7DayDate((prev) =>
+                              prev === day.date ? null : day.date
+                            );
+                          }}
+                          aria-pressed={isSelected}
+                          aria-label={`Inspect ${day.date}`}
+                          className={`flex flex-col items-center py-1.5 rounded-xl text-[10px] font-mono transition active:scale-95 ${
+                            done
+                              ? isPerfectDay
+                                ? "bg-white/25 text-white font-bold"
+                                : "bg-grid-blue text-white font-bold"
+                              : isToday
+                                ? "bg-white/15 text-white ring-1 ring-white/30"
+                                : "bg-white/5 text-white/45 hover:bg-white/10"
+                          } ${isSelected ? "ring-2 ring-white scale-[1.03]" : ""}`}
+                        >
+                          <span>{DAY_LABELS[day.dow]}</span>
+                          <span className="mt-1 h-3 flex items-center">
+                            {day.status === "COMPLETED" ? (
+                              <Check className="w-3 h-3" strokeWidth={2.75} />
+                            ) : day.status === "RECOVERED" ? (
+                              <ShieldCheck className="w-3 h-3" />
+                            ) : day.status === "PARTIAL" ? (
+                              <span className="w-1.5 h-1.5 rounded-full bg-[#60a5fa]" />
+                            ) : (
+                              <span className="w-1 h-1 rounded-full bg-white/25" />
+                            )}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <AnimatePresence initial={false}>
+                    {selected7DayTile && (
+                      <motion.div
+                        key={selected7DayTile.date}
+                        initial={{ opacity: 0, y: -4 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        exit={{ opacity: 0, y: -4 }}
+                        transition={{ duration: 0.16 }}
+                        className="flex items-center justify-between gap-2 rounded-xl bg-white/10 border border-white/15 px-3 py-2 text-[11px] font-mono text-white/90"
                       >
-                        <span>{DAY_LABELS[day.dow]}</span>
-                        <span className="mt-1 h-3 flex items-center">
-                          {day.status === "COMPLETED" ? (
-                            <Check className="w-3 h-3" strokeWidth={2.75} />
-                          ) : day.status === "RECOVERED" ? (
-                            <ShieldCheck className="w-3 h-3" />
-                          ) : day.status === "PARTIAL" ? (
-                            <span className="w-1.5 h-1.5 rounded-full bg-[#60a5fa]" />
-                          ) : (
-                            <span className="w-1 h-1 rounded-full bg-white/25" />
+                        <div className="flex items-center gap-1.5 min-w-0 truncate">
+                          <span className="font-bold text-white">
+                            {formatShortTileDate(
+                              selected7DayTile.date,
+                              localDate
+                            )}
+                          </span>
+                          <span className="text-white/40">·</span>
+                          <span>
+                            {formatDayTileStatus(selected7DayTile.status)}
+                          </span>
+                          <span className="text-white/40">·</span>
+                          <span>
+                            {selected7DayTile.requiredCoreCount > 0
+                              ? `${selected7DayTile.completedCoreCount}/${selected7DayTile.requiredCoreCount} Core`
+                              : "Rest"}
+                          </span>
+                          {selected7DayTile.xpEarned > 0 && (
+                            <>
+                              <span className="text-white/40">·</span>
+                              <span className="text-[#93c5fd] font-semibold">
+                                +{selected7DayTile.xpEarned} XP
+                              </span>
+                            </>
                           )}
-                        </span>
-                      </div>
-                    );
-                  })}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setSelected7DayDate(null)}
+                          aria-label="Close day summary"
+                          className="text-white/55 hover:text-white shrink-0"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
                 </div>
               )}
             </section>
@@ -1323,6 +1462,7 @@ export default function TodayPage() {
                         <MemberAvatar
                           seed={friend.id}
                           name={friend.displayName}
+                          handle={friend.handle}
                           avatarUrl={friend.avatarUrl}
                           size="xs"
                         />
@@ -1354,7 +1494,7 @@ export default function TodayPage() {
                 <button
                   type="button"
                   disabled={resettingAll}
-                  onClick={() => void resetAllActivities()}
+                  onClick={() => setConfirmResetOpen(true)}
                   className="inline-flex items-center gap-1.5 text-xs text-muted hover:text-red-500 disabled:opacity-50 py-2 transition"
                 >
                   {resettingAll ? (
@@ -1366,13 +1506,12 @@ export default function TodayPage() {
                 </button>
               </div>
             )}
-          </>
-        )}
+        </>
       </div>
 
       {/* Floating Add Action Button just above the bottom 3-tab dock (matches Home's Post button) */}
       <AnimatePresence>
-        {!modalOpen && (
+        {!modalOpen && !confirmResetOpen && !inputFocused && (
           <motion.div
             initial={{ opacity: 0, y: 12, scale: 0.94 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
@@ -1417,12 +1556,21 @@ export default function TodayPage() {
             onClose={() => setModalOpen(false)}
             onSaved={async (notice) => {
               if (notice) setInfoNotice(notice);
-              setAnalyticsRefreshKey((k) => k + 1);
+              deleteCached(["analytics"]);
               if (localDate) await loadToday(localDate, localHour);
             }}
           />
         )}
       </AnimatePresence>
+      <ConfirmSheet
+        open={confirmResetOpen}
+        title="Reset all active habits?"
+        description="This clears your active checklist and resets your current streak to 0. All past logs in Analytics stay preserved."
+        confirmLabel="Reset checklist"
+        busy={resettingAll}
+        onCancel={() => setConfirmResetOpen(false)}
+        onConfirm={() => resetAllActivities()}
+      />
     </div>
   );
 }

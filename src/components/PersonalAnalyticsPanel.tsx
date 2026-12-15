@@ -1,10 +1,13 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Loader2, ShieldCheck } from "lucide-react";
+import { AnimatePresence, motion } from "framer-motion";
+import { Check, ShieldCheck, X } from "lucide-react";
 import { ActivityIcon } from "@/components/ActivityFormModal";
+import { AnalyticsSkeleton } from "@/components/GridSkeletons";
 import { getCached, setCached } from "@/lib/client-cache";
-import type { MemberAnalyticsData } from "@/lib/member-analytics";
+import { playHabitPop } from "@/lib/sound";
+import type { HeatmapCell, MemberAnalyticsData } from "@/lib/member-analytics";
 
 type AnalyticsPayload = MemberAnalyticsData & {
   authenticated: boolean;
@@ -17,6 +20,34 @@ function formatDurationTotal(minutes: number) {
   return mins > 0 ? `${hrs}h ${mins}m` : `${hrs}h`;
 }
 
+function formatHeatmapDate(iso: string, todayIso: string) {
+  if (iso === todayIso) return "Today";
+  const [y, m, d] = iso.split("-").map(Number);
+  if (!y || !m || !d) return iso;
+  return new Intl.DateTimeFormat("en-IN", {
+    day: "numeric",
+    month: "short",
+    timeZone: "UTC",
+  }).format(new Date(Date.UTC(y, m - 1, d)));
+}
+
+function formatHeatmapStatus(status: HeatmapCell["status"]) {
+  switch (status) {
+    case "COMPLETED":
+      return "Perfect Day";
+    case "RECOVERED":
+      return "Recovered";
+    case "PARTIAL":
+      return "Partial";
+    case "REST_DAY":
+      return "Rest Day";
+    case "MISSED":
+      return "Missed";
+    default:
+      return "Pending";
+  }
+}
+
 export function AnalyticsView({
   data,
   emptyMessage = "No sessions logged yet.",
@@ -24,7 +55,12 @@ export function AnalyticsView({
   data: MemberAnalyticsData;
   emptyMessage?: string;
 }) {
-  const { overview, heatmap28d, weeklyTrend, activityBreakdown } = data;
+  const { overview, heatmap28d, weeklyTrend, activityBreakdown, todayIso } =
+    data;
+  const [selectedDate, setSelectedDate] = useState<string | null>(null);
+  const selectedCell = selectedDate
+    ? (heatmap28d.find((c) => c.date === selectedDate) ?? null)
+    : null;
   const maxWeeklyCompleted = Math.max(
     1,
     ...weeklyTrend.map((w) => w.completed)
@@ -87,17 +123,18 @@ export function AnalyticsView({
 
       {/* 28-Day Contribution Matrix */}
       <section className="club-panel p-4 space-y-3.5">
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between gap-2">
           <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted">
             28-Day Grid
           </p>
           <span className="font-mono text-[11px] text-muted">
-            {overview.totalActiveDays} active days
+            {overview.totalActiveDays} active · Tap a day
           </span>
         </div>
 
         <div className="grid grid-cols-7 gap-1.5">
           {heatmap28d.map((cell) => {
+            const isSelected = selectedDate === cell.date;
             const tileClass =
               cell.status === "COMPLETED" || cell.status === "RECOVERED"
                 ? "bg-grid-blue text-white border-grid-blue"
@@ -109,10 +146,22 @@ export function AnalyticsView({
                       ? "bg-surface-muted text-muted/50 border-transparent"
                       : "bg-surface-muted/50 text-muted border-border";
             return (
-              <div
+              <button
                 key={cell.date}
-                title={`${cell.date} · ${cell.status} (${cell.completedCount}/${cell.dueCount})`}
-                className={`relative aspect-square rounded-lg border flex items-center justify-center text-[10px] font-mono ${tileClass}`}
+                type="button"
+                onClick={() => {
+                  playHabitPop();
+                  setSelectedDate((prev) =>
+                    prev === cell.date ? null : cell.date
+                  );
+                }}
+                aria-pressed={isSelected}
+                aria-label={`${cell.date} · ${formatHeatmapStatus(cell.status)}`}
+                className={`relative aspect-square rounded-lg border flex items-center justify-center text-[10px] font-mono transition active:scale-90 ${tileClass} ${
+                  isSelected
+                    ? "ring-2 ring-grid-blue ring-offset-2 ring-offset-surface scale-105 z-10"
+                    : ""
+                }`}
               >
                 <span>{Number(cell.date.slice(8))}</span>
                 {cell.status === "RECOVERED" && (
@@ -121,10 +170,68 @@ export function AnalyticsView({
                     className="w-2.5 h-2.5 absolute bottom-0.5 right-0.5 text-white"
                   />
                 )}
-              </div>
+              </button>
             );
           })}
         </div>
+
+        <AnimatePresence initial={false}>
+          {selectedCell && (
+            <motion.div
+              key={selectedCell.date}
+              initial={{ opacity: 0, y: -4 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -4 }}
+              transition={{ duration: 0.16 }}
+              className="flex items-center justify-between gap-2 rounded-xl bg-surface-muted border border-border px-3 py-2 text-[11px] font-mono text-foreground"
+            >
+              <div className="flex items-center gap-1.5 min-w-0 truncate">
+                {selectedCell.status === "COMPLETED" ? (
+                  <Check className="w-3.5 h-3.5 text-grid-blue shrink-0" strokeWidth={2.75} />
+                ) : selectedCell.status === "RECOVERED" ? (
+                  <ShieldCheck className="w-3.5 h-3.5 text-grid-blue shrink-0" />
+                ) : (
+                  <span
+                    className={`w-2 h-2 rounded-full shrink-0 ${
+                      selectedCell.status === "PARTIAL"
+                        ? "bg-grid-blue/60"
+                        : "bg-muted/40"
+                    }`}
+                  />
+                )}
+                <span className="font-bold">
+                  {formatHeatmapDate(selectedCell.date, todayIso)}
+                </span>
+                <span className="text-muted">·</span>
+                <span>{formatHeatmapStatus(selectedCell.status)}</span>
+                <span className="text-muted">·</span>
+                <span>
+                  {selectedCell.dueCount > 0
+                    ? `${selectedCell.completedCount}/${selectedCell.dueCount} Core`
+                    : selectedCell.completedCount > 0
+                      ? `${selectedCell.completedCount} logged`
+                      : "Rest"}
+                </span>
+                {selectedCell.xpEarned > 0 && (
+                  <>
+                    <span className="text-muted">·</span>
+                    <span className="text-grid-blue font-semibold">
+                      +{selectedCell.xpEarned} XP
+                    </span>
+                  </>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedDate(null)}
+                aria-label="Close day details"
+                className="text-muted hover:text-foreground shrink-0"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </motion.div>
+          )}
+        </AnimatePresence>
 
         <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1 text-[10px] text-muted pt-0.5">
           <span className="inline-flex items-center gap-1">
@@ -270,12 +377,7 @@ export function PersonalAnalyticsPanel({
   }, [localDate, refreshKey]);
 
   if (loading) {
-    return (
-      <div className="flex items-center justify-center py-20 text-xs text-muted gap-2">
-        <Loader2 className="w-4 h-4 animate-spin text-grid-blue" />
-        Loading analytics...
-      </div>
-    );
+    return <AnalyticsSkeleton />;
   }
 
   if (!data) {

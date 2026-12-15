@@ -24,6 +24,7 @@ import {
   type ActivityType,
   type TrackingMethod,
 } from "@/lib/activities";
+import { ConfirmSheet } from "@/components/ConfirmSheet";
 import type { PendingChangePayload } from "@/lib/gamification";
 
 export type EditableCommitment = {
@@ -112,6 +113,9 @@ export function ActivityFormModal({
   );
   const [saving, setSaving] = useState(false);
   const [archiving, setArchiving] = useState(false);
+  const [confirmArchiveMode, setConfirmArchiveMode] = useState<
+    "normal" | "force" | null
+  >(null);
   const [error, setError] = useState<string | null>(null);
 
   const customLimitReached = activeCustomCount >= MAX_ACTIVE_CUSTOM_ACTIVITIES;
@@ -241,12 +245,6 @@ export function ActivityFormModal({
 
   async function handleArchive(force = false) {
     if (!editing) return;
-    const ok = window.confirm(
-      force
-        ? `Force-remove "${editing.title}" right now? If you have an active streak, removing an established Core habit resets your current streak. Past analytics stay preserved.`
-        : `Remove "${editing.title}" from Today? Past analytics stay preserved.`
-    );
-    if (!ok) return;
 
     setArchiving(true);
     try {
@@ -256,9 +254,11 @@ export function ActivityFormModal({
       });
       const data = (await res.json()) as { error?: string; message?: string };
       if (res.ok) {
+        setConfirmArchiveMode(null);
         await onSaved(data.message);
         onClose();
       } else {
+        setConfirmArchiveMode(null);
         setError(data.error || "Could not remove activity.");
       }
     } finally {
@@ -399,7 +399,7 @@ export function ActivityFormModal({
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
                 placeholder="e.g. Read 20 pages, No sugar"
-                className="w-full rounded-xl border border-border bg-background px-3.5 py-2.5 text-sm focus:outline-none focus:border-foreground"
+                className="w-full rounded-xl border border-border bg-background px-3.5 py-2.5 text-base focus:outline-none focus:border-foreground"
               />
             </div>
 
@@ -481,7 +481,7 @@ export function ActivityFormModal({
                     required
                     value={dailyTarget}
                     onChange={(e) => setDailyTarget(e.target.value)}
-                    className="w-full rounded-xl border border-border bg-background px-3 py-2 text-sm font-mono focus:outline-none focus:border-foreground"
+                    className="w-full rounded-xl border border-border bg-background px-3 py-2 text-base font-mono focus:outline-none focus:border-foreground"
                   />
                 </label>
                 <label className="space-y-1">
@@ -492,7 +492,7 @@ export function ActivityFormModal({
                     value={targetUnit}
                     onChange={(e) => setTargetUnit(e.target.value)}
                     placeholder="min / ml / steps"
-                    className="w-full rounded-xl border border-border bg-background px-3 py-2 text-sm focus:outline-none focus:border-foreground"
+                    className="w-full rounded-xl border border-border bg-background px-3 py-2 text-base focus:outline-none focus:border-foreground"
                   />
                 </label>
                 <label className="space-y-1">
@@ -506,7 +506,7 @@ export function ActivityFormModal({
                     required
                     value={stepIncrement}
                     onChange={(e) => setStepIncrement(e.target.value)}
-                    className="w-full rounded-xl border border-border bg-background px-3 py-2 text-sm font-mono focus:outline-none focus:border-foreground"
+                    className="w-full rounded-xl border border-border bg-background px-3 py-2 text-base font-mono focus:outline-none focus:border-foreground"
                   />
                 </label>
               </div>
@@ -614,7 +614,7 @@ export function ActivityFormModal({
                 <button
                   type="button"
                   disabled={archiving}
-                  onClick={() => void handleArchive(false)}
+                  onClick={() => setConfirmArchiveMode("normal")}
                   className="w-full py-2.5 rounded-xl border border-red-200 bg-red-50/60 text-red-700 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-300 text-xs font-medium inline-flex items-center justify-center gap-1.5 disabled:opacity-50"
                 >
                   {archiving ? (
@@ -628,7 +628,7 @@ export function ActivityFormModal({
                   <button
                     type="button"
                     disabled={archiving}
-                    onClick={() => void handleArchive(true)}
+                    onClick={() => setConfirmArchiveMode("force")}
                     className="w-full py-2 rounded-xl text-[11px] font-medium text-red-600 dark:text-red-400 hover:underline disabled:opacity-50"
                   >
                     Remove immediately instead (resets active streak)
@@ -639,6 +639,26 @@ export function ActivityFormModal({
           </form>
         )}
       </motion.div>
+
+      <ConfirmSheet
+        open={Boolean(confirmArchiveMode && editing)}
+        title={
+          confirmArchiveMode === "force"
+            ? `Force-remove "${editing?.title ?? ""}" now?`
+            : `Remove "${editing?.title ?? ""}" from Today?`
+        }
+        description={
+          confirmArchiveMode === "force"
+            ? "Removing an established Core habit immediately resets your active streak to 0. Your past analytics stay preserved."
+            : "This activity leaves your daily checklist (effective T+1 if locked today) while preserving all past analytics history."
+        }
+        confirmLabel={
+          confirmArchiveMode === "force" ? "Force remove" : "Remove habit"
+        }
+        busy={archiving}
+        onCancel={() => setConfirmArchiveMode(null)}
+        onConfirm={() => handleArchive(confirmArchiveMode === "force")}
+      />
     </motion.div>
   );
 }

@@ -301,7 +301,7 @@ export function SettingsSheet({
                           type="time"
                           value={quietStart}
                           onChange={(e) => onQuietStartChange(e.target.value)}
-                          className="bg-transparent font-mono text-xs text-foreground focus:outline-none"
+                          className="bg-transparent font-mono text-base text-foreground focus:outline-none"
                         />
                       </label>
                       <label className="bg-surface-muted rounded-xl px-3 py-2 text-xs flex items-center justify-between">
@@ -310,7 +310,7 @@ export function SettingsSheet({
                           type="time"
                           value={quietEnd}
                           onChange={(e) => onQuietEndChange(e.target.value)}
-                          className="bg-transparent font-mono text-xs text-foreground focus:outline-none"
+                          className="bg-transparent font-mono text-base text-foreground focus:outline-none"
                         />
                       </label>
                     </div>
@@ -592,6 +592,7 @@ export function EditProfileSheet({
                   }
                   avatarUrl={avatarUrl}
                   size="lg"
+                  expandable={false}
                   className="w-20 h-20 text-xl ring-2 ring-border group-hover:ring-grid-blue transition"
                 />
                 <span className="absolute -bottom-0.5 -right-0.5 w-7 h-7 rounded-full bg-grid-blue text-white flex items-center justify-center ring-2 ring-surface shadow-xs">
@@ -647,7 +648,7 @@ export function EditProfileSheet({
                     value={firstName}
                     onChange={(e) => setFirstName(e.target.value)}
                     placeholder="First name"
-                    className="w-full rounded-xl border border-border bg-background px-3.5 py-2.5 text-sm focus:outline-none focus:border-grid-blue"
+                    className="w-full rounded-xl border border-border bg-background px-3.5 py-2.5 text-base focus:outline-none focus:border-grid-blue"
                   />
                 </label>
 
@@ -660,7 +661,7 @@ export function EditProfileSheet({
                     value={lastName}
                     onChange={(e) => setLastName(e.target.value)}
                     placeholder="Last name"
-                    className="w-full rounded-xl border border-border bg-background px-3.5 py-2.5 text-sm focus:outline-none focus:border-grid-blue"
+                    className="w-full rounded-xl border border-border bg-background px-3.5 py-2.5 text-base focus:outline-none focus:border-grid-blue"
                   />
                 </label>
               </div>
@@ -670,7 +671,7 @@ export function EditProfileSheet({
                   Username
                 </span>
                 <div className="flex items-center rounded-xl border border-border bg-background px-3.5 py-2.5 focus-within:border-grid-blue">
-                  <span className="font-mono text-sm text-muted mr-1">@</span>
+                  <span className="font-mono text-base text-muted mr-1">@</span>
                   <input
                     type="text"
                     required
@@ -683,7 +684,7 @@ export function EditProfileSheet({
                       )
                     }
                     placeholder="username"
-                    className="flex-1 bg-transparent font-mono text-sm focus:outline-none"
+                    className="flex-1 bg-transparent font-mono text-base focus:outline-none"
                   />
                 </div>
               </label>
@@ -703,7 +704,7 @@ export function EditProfileSheet({
                   value={statusText}
                   onChange={(e) => setStatusText(e.target.value.slice(0, 200))}
                   placeholder="Add a short status or current focus..."
-                  className="w-full rounded-xl border border-border bg-background px-3.5 py-2.5 text-sm resize-none focus:outline-none focus:border-grid-blue"
+                  className="w-full rounded-xl border border-border bg-background px-3.5 py-2.5 text-base resize-none focus:outline-none focus:border-grid-blue"
                 />
               </label>
 
@@ -837,7 +838,7 @@ export function IntroduceFriendsModal({
                 <select
                   value={effectiveA}
                   onChange={(e) => setFriendAId(e.target.value)}
-                  className="w-full rounded-xl border border-border bg-background px-3.5 py-2.5 text-sm focus:outline-none focus:border-grid-blue"
+                  className="w-full rounded-xl border border-border bg-background px-3.5 py-2.5 text-base focus:outline-none focus:border-grid-blue"
                 >
                   {friends.map((f) => (
                     <option key={f.id} value={f.id}>
@@ -854,7 +855,7 @@ export function IntroduceFriendsModal({
                 <select
                   value={effectiveB}
                   onChange={(e) => setFriendBId(e.target.value)}
-                  className="w-full rounded-xl border border-border bg-background px-3.5 py-2.5 text-sm focus:outline-none focus:border-grid-blue"
+                  className="w-full rounded-xl border border-border bg-background px-3.5 py-2.5 text-base focus:outline-none focus:border-grid-blue"
                 >
                   {friends.map((f) => (
                     <option key={f.id} value={f.id}>

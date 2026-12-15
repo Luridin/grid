@@ -34,7 +34,7 @@ export const GUIDED_TOUR_STEPS: TourStep[] = [
     title: "Swipe through your circle's updates.",
     body: "Every check-in appears as a focused card with comments right underneath.",
     highlights: [
-      "Swipe right for next post, swipe left to go back",
+      "Swipe left for next post, swipe right to go back",
       "Tap 🔥 💪 👏 ⚡ for instant reactions or reply below",
       "Tap any name or photo to view their profile",
     ],
@@ -43,13 +43,13 @@ export const GUIDED_TOUR_STEPS: TourStep[] = [
     id: "today",
     route: "/today",
     dockHref: "/today",
-    eyebrow: "2 · Activity & Analytics",
+    eyebrow: "2 · Activity",
     title: "Light up your Grid & grow your streak.",
     body: "Pick Core habits (+10 XP, streak-bearing) and optional Bonus habits (+5 XP). Hit 100% of Core habits to light up today's blue tile (+25 XP).",
     highlights: [
       "T+1 Lock: mid-day difficulty edits apply tomorrow",
       "2-hour grace window until 2 AM + 24h recovery",
-      "Switch to Analytics at the top for your 28-day grid",
+      "Tap any day tile to inspect XP, or open Analytics at the top",
     ],
   },
   {
@@ -71,7 +71,7 @@ export const APP_GUIDELINES = [
   {
     title: "Home gestures",
     detail:
-      "Swipe right to move to the next card and swipe left to return to the previous one. Tap an emoji to react or type a note below.",
+      "Swipe left to move to the next card and swipe right to return to the previous one. Tap an emoji to react or type a note below.",
   },
   {
     title: "Core vs. Bonus habits",

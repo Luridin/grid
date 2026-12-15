@@ -10,14 +10,41 @@ export function setSoundMuted(muted: boolean) {
   window.localStorage.setItem(SOUND_MUTED_KEY, muted ? "true" : "false");
 }
 
+let sharedAudioCtx: AudioContext | null = null;
+
 function getAudioContext(): AudioContext | null {
   if (typeof window === "undefined") return null;
+  if (sharedAudioCtx && sharedAudioCtx.state !== "closed") {
+    if (sharedAudioCtx.state === "suspended") {
+      void sharedAudioCtx.resume().catch(() => {});
+    }
+    return sharedAudioCtx;
+  }
   const AudioCtx =
     window.AudioContext ||
     (window as unknown as { webkitAudioContext?: typeof AudioContext })
       .webkitAudioContext;
   if (!AudioCtx) return null;
-  return new AudioCtx();
+  sharedAudioCtx = new AudioCtx();
+  return sharedAudioCtx;
+}
+
+/**
+ * Fires a subtle physical haptic pulse on Android TWA / supported mobile browsers,
+ * respecting prefers-reduced-motion.
+ */
+export function triggerHaptic(pattern: number | number[] = 10) {
+  try {
+    if (typeof window === "undefined" || typeof navigator === "undefined") {
+      return;
+    }
+    if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
+      return;
+    }
+    navigator.vibrate?.(pattern);
+  } catch {
+    // Ignore unsupported environments
+  }
 }
 
 /**
@@ -25,9 +52,7 @@ function getAudioContext(): AudioContext | null {
  */
 export function playHabitPop() {
   try {
-    if (typeof navigator !== "undefined" && "vibrate" in navigator) {
-      navigator.vibrate(12);
-    }
+    triggerHaptic(10);
     if (isSoundMuted()) return;
 
     const ctx = getAudioContext();
@@ -58,9 +83,7 @@ export function playHabitPop() {
  */
 export function playDailyCompleteChime() {
   try {
-    if (typeof navigator !== "undefined" && "vibrate" in navigator) {
-      navigator.vibrate([18, 35, 28]);
-    }
+    triggerHaptic([16, 35, 24]);
     if (isSoundMuted()) return;
 
     const ctx = getAudioContext();

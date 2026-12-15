@@ -1,9 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import {
+  CheckCheck,
   CheckCircle2,
   Loader2,
   Plus,
@@ -18,6 +20,8 @@ import { UserIdentity } from "@/components/UserIdentity";
 import { MemberAvatar } from "@/components/MemberAvatar";
 import { GridLogo } from "@/components/GridLogo";
 import { ActivityBellButton } from "@/components/ActivityDrawer";
+import { ConfirmSheet } from "@/components/ConfirmSheet";
+import { FeedSkeleton } from "@/components/GridSkeletons";
 import {
   getCached,
   readPersistedCache,
@@ -25,6 +29,11 @@ import {
 } from "@/lib/client-cache";
 import { playHabitPop } from "@/lib/sound";
 import { triggerFirstTimeTourIfNeeded } from "@/lib/guided-tour";
+import { useTextInputFocused } from "@/lib/use-input-focused";
+import {
+  filterPostsByLocalSeen,
+  recordPostsSeen,
+} from "@/lib/seen-posts";
 import type { LiveStreakBadgeData } from "@/lib/live-streaks";
 
 type FeedReaction = {
@@ -70,6 +79,8 @@ type FeedPayload = {
     avatarUrl?: string | null;
   };
   friendCount?: number;
+  seenRecentCount?: number;
+  showingSeen?: boolean;
   liveStreaks?: Record<string, LiveStreakBadgeData>;
   posts?: FeedPost[];
 };
@@ -79,7 +90,8 @@ const SWIPE_DISTANCE_PX = 42;
 const SWIPE_FLICK_MIN_PX = 20;
 const SWIPE_FLICK_VELOCITY = 0.28;
 const INPUT_SELECTOR = "input, textarea, select";
-const CLICKABLE_SELECTOR = "input, textarea, select, button, a, label";
+const CLICKABLE_SELECTOR =
+  'input, textarea, select, button, a, label, [role="button"]';
 
 function formatRelativeTime(iso: string) {
   const diffMs = Date.now() - new Date(iso).getTime();
@@ -96,9 +108,21 @@ function isMilestoneOrHighlight(caption: string): boolean {
   return /perfect day|streak|milestone|completed/i.test(caption);
 }
 
-export default function FeedPage() {
+function FeedPageContent() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const pinPostId = searchParams.get("post")?.trim() || null;
+
   const { hydrateStreaks } = useLiveStreaks();
   const cachedFeed = getCached<FeedPayload>("feed");
+  const initialFiltered = cachedFeed?.posts
+    ? filterPostsByLocalSeen(
+        cachedFeed.profile?.id,
+        cachedFeed.posts,
+        pinPostId
+      )
+    : { posts: [], filteredOutCount: 0 };
+
   const [loading, setLoading] = useState(!cachedFeed);
   const [authenticated, setAuthenticated] = useState(
     Boolean(cachedFeed?.authenticated)
@@ -109,8 +133,14 @@ export default function FeedPage() {
     avatarUrl?: string | null;
   } | null>(cachedFeed?.profile ?? null);
   const [friendCount, setFriendCount] = useState(cachedFeed?.friendCount ?? 0);
-  const [posts, setPosts] = useState<FeedPost[]>(cachedFeed?.posts ?? []);
+  const [posts, setPosts] = useState<FeedPost[]>(initialFiltered.posts);
+  const [seenRecentCount, setSeenRecentCount] = useState(
+    (cachedFeed?.seenRecentCount ?? 0) + initialFiltered.filteredOutCount
+  );
+  const [reviewingSeen, setReviewingSeen] = useState(false);
+  const [loadingRecent, setLoadingRecent] = useState(false);
   const [currentIndex, setCurrentIndex] = useState(0);
+  const sessionSeenIdsRef = useRef<Set<string>>(new Set());
 
   const screenRef = useRef<HTMLDivElement | null>(null);
   const cardRef = useRef<HTMLDivElement | null>(null);
@@ -123,58 +153,146 @@ export default function FeedPage() {
     canGoNext: false,
     postsLength: 0,
     composerOpen: false,
+    inputFocused: false,
   });
 
+  const inputFocused = useTextInputFocused();
   const [composerOpen, setComposerOpen] = useState(false);
   const [caption, setCaption] = useState("");
   const [publishing, setPublishing] = useState(false);
   const [publishError, setPublishError] = useState<string | null>(null);
   const [deletingPostId, setDeletingPostId] = useState<string | null>(null);
+  const [confirmDeletePostId, setConfirmDeletePostId] = useState<string | null>(
+    null
+  );
   const [feedError, setFeedError] = useState<string | null>(null);
   const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
 
-  const loadFeed = useCallback(async () => {
-    try {
-      const req = fetch("/api/feed", { cache: "no-store" });
-      await Promise.resolve();
-      const persisted = readPersistedCache<FeedPayload>("feed");
-      if (persisted?.authenticated) {
-        setAuthenticated(true);
-        setMyProfile(persisted.profile ?? null);
-        setFriendCount(persisted.friendCount ?? 0);
-        if (persisted.liveStreaks) {
-          hydrateStreaks(persisted.liveStreaks);
-        }
-        setPosts(persisted.posts ?? []);
-        setLoading(false);
-      }
+  const loadFeed = useCallback(
+    async (opts?: { includeSeen?: boolean }) => {
+      const wantSeen = Boolean(opts?.includeSeen);
+      try {
+        const params = new URLSearchParams();
+        if (wantSeen) params.set("includeSeen", "1");
+        if (pinPostId && !wantSeen) params.set("post", pinPostId);
+        const qs = params.toString();
+        const req = fetch(qs ? `/api/feed?${qs}` : "/api/feed", {
+          cache: "no-store",
+        });
 
-      const res = await req;
-      const data = (await res.json()) as FeedPayload;
-      if (!data.authenticated) {
-        setAuthenticated(false);
+        await Promise.resolve();
+        if (!wantSeen) {
+          const persisted = readPersistedCache<FeedPayload>("feed");
+          if (persisted?.authenticated) {
+            const localPruned = filterPostsByLocalSeen(
+              persisted.profile?.id,
+              persisted.posts ?? [],
+              pinPostId
+            );
+            setAuthenticated(true);
+            setMyProfile(persisted.profile ?? null);
+            setFriendCount(persisted.friendCount ?? 0);
+            setSeenRecentCount(
+              (persisted.seenRecentCount ?? 0) + localPruned.filteredOutCount
+            );
+            if (persisted.liveStreaks) {
+              hydrateStreaks(persisted.liveStreaks);
+            }
+            setPosts(localPruned.posts);
+            setLoading(false);
+          }
+        }
+
+        const res = await req;
+        const data = (await res.json()) as FeedPayload;
+        if (!data.authenticated) {
+          setAuthenticated(false);
+          setLoading(false);
+          return;
+        }
+
+        const userId = data.profile?.id;
+        const rawPosts = data.posts ?? [];
+        const localPruned = wantSeen
+          ? { posts: rawPosts, filteredOutCount: 0 }
+          : filterPostsByLocalSeen(userId, rawPosts, pinPostId);
+
+        const resolvedSeenCount =
+          (data.seenRecentCount ?? 0) + localPruned.filteredOutCount;
+
+        if (!wantSeen && !pinPostId) {
+          setCached("feed", {
+            ...data,
+            posts: localPruned.posts,
+            seenRecentCount: resolvedSeenCount,
+          });
+        }
+
+        setAuthenticated(true);
+        triggerFirstTimeTourIfNeeded();
+        setMyProfile(data.profile ?? null);
+        setFriendCount(data.friendCount ?? 0);
+        setSeenRecentCount(resolvedSeenCount);
+        setReviewingSeen(wantSeen);
+        if (data.liveStreaks) {
+          hydrateStreaks(data.liveStreaks);
+        }
+        setPosts(localPruned.posts);
+        setCurrentIndex((idx) =>
+          wantSeen ? 0 : Math.min(idx, localPruned.posts.length)
+        );
+      } finally {
         setLoading(false);
-        return;
       }
-      setCached("feed", data);
-      setAuthenticated(true);
-      triggerFirstTimeTourIfNeeded();
-      setMyProfile(data.profile ?? null);
-      setFriendCount(data.friendCount ?? 0);
-      if (data.liveStreaks) {
-        hydrateStreaks(data.liveStreaks);
-      }
-      const nextPosts = data.posts ?? [];
-      setPosts(nextPosts);
-      setCurrentIndex((idx) => Math.min(idx, nextPosts.length));
-    } finally {
-      setLoading(false);
-    }
-  }, [hydrateStreaks]);
+    },
+    [hydrateStreaks, pinPostId]
+  );
 
   useEffect(() => {
     void loadFeed();
   }, [loadFeed]);
+
+  // Mark each unseen card as seen once it settles in view, while keeping the
+  // current session's deck stable until the user leaves or reloads.
+  useEffect(() => {
+    if (loading || !authenticated || reviewingSeen) return;
+    if (posts.length === 0) return;
+
+    // Reached the "All caught up" card at the end of the unseen deck:
+    // advance the seenBefore watermark to the newest post's timestamp.
+    if (currentIndex >= posts.length) {
+      const newestCreatedAt = posts[0]?.createdAt ?? null;
+      const allIds = posts.map((p) => p.id);
+      for (const id of allIds) {
+        sessionSeenIdsRef.current.add(id);
+      }
+      recordPostsSeen(myProfile?.id, allIds, {
+        seenBefore: newestCreatedAt,
+        immediate: true,
+      });
+      return;
+    }
+
+    const active = posts[currentIndex];
+    if (!active) return;
+
+    const timer = window.setTimeout(() => {
+      sessionSeenIdsRef.current.add(active.id);
+      const isLastUnseen = currentIndex === posts.length - 1;
+      recordPostsSeen(myProfile?.id, [active.id], {
+        seenBefore: isLastUnseen ? (posts[0]?.createdAt ?? null) : null,
+      });
+    }, 380);
+
+    return () => window.clearTimeout(timer);
+  }, [
+    authenticated,
+    currentIndex,
+    loading,
+    myProfile?.id,
+    posts,
+    reviewingSeen,
+  ]);
 
   const canGoPrev = currentIndex > 0;
   const canGoNext = posts.length > 0 && currentIndex < posts.length;
@@ -185,8 +303,9 @@ export default function FeedPage() {
       canGoNext,
       postsLength: posts.length,
       composerOpen,
+      inputFocused,
     };
-  }, [canGoPrev, canGoNext, posts.length, composerOpen]);
+  }, [canGoPrev, canGoNext, posts.length, composerOpen, inputFocused]);
 
   const applyCardTransform = useCallback((dx: number, animated: boolean) => {
     const card = cardRef.current;
@@ -223,8 +342,8 @@ export default function FeedPage() {
     animatingRef.current = true;
     const card = cardRef.current;
     const back = backCardRef.current;
-    const exitX = direction === "next" ? 460 : -460;
-    const exitRot = direction === "next" ? 10 : -10;
+    const exitX = direction === "next" ? -460 : 460;
+    const exitRot = direction === "next" ? -10 : 10;
 
     if (card) {
       card.style.transition =
@@ -250,7 +369,7 @@ export default function FeedPage() {
         const nextCard = cardRef.current;
         const nextBack = backCardRef.current;
         if (nextCard) {
-          const enterFromX = direction === "next" ? -18 : 18;
+          const enterFromX = direction === "next" ? 18 : -18;
           nextCard.style.transition = "none";
           nextCard.style.transform = `translate3d(${enterFromX}px, 0, 0) scale(0.97)`;
           nextCard.style.opacity = "0.75";
@@ -289,7 +408,13 @@ export default function FeedPage() {
       target: EventTarget | null,
       isMouse: boolean
     ) {
-      if (animatingRef.current || navRef.current.composerOpen) return;
+      if (
+        animatingRef.current ||
+        navRef.current.composerOpen ||
+        navRef.current.inputFocused
+      ) {
+        return;
+      }
       if (navRef.current.postsLength === 0) return;
 
       const elem = target instanceof Element ? target : null;
@@ -327,7 +452,7 @@ export default function FeedPage() {
       if (lockedAxis === "horizontal") {
         preventDefault?.();
         const { canGoNext: allowNext, canGoPrev: allowPrev } = navRef.current;
-        const resisting = (dx > 0 && !allowNext) || (dx < 0 && !allowPrev);
+        const resisting = (dx < 0 && !allowNext) || (dx > 0 && !allowPrev);
         lastDx = dx;
         applyCardTransform(resisting ? dx * 0.24 : dx, false);
       }
@@ -353,9 +478,9 @@ export default function FeedPage() {
 
       const { canGoNext: allowNext, canGoPrev: allowPrev } = navRef.current;
 
-      if (shouldCommit && dx > 0 && allowNext) {
+      if (shouldCommit && dx < 0 && allowNext) {
         commitTransition("next");
-      } else if (shouldCommit && dx < 0 && allowPrev) {
+      } else if (shouldCommit && dx > 0 && allowPrev) {
         commitTransition("prev");
       } else {
         applyCardTransform(0, true);
@@ -445,17 +570,46 @@ export default function FeedPage() {
         body: formData,
       });
 
-      const data = (await res.json()) as { ok?: boolean; error?: string };
+      const data = (await res.json()) as {
+        ok?: boolean;
+        id?: string;
+        error?: string;
+      };
       if (!res.ok) {
         setPublishError(data.error || "Could not publish post.");
         setPublishing(false);
         return;
       }
 
+      const trimmedCaption = caption.trim();
       setCaption("");
       setComposerOpen(false);
+      setReviewingSeen(false);
       setCurrentIndex(0);
-      await loadFeed();
+
+      if (data.id) {
+        const createdPost: FeedPost = {
+          id: data.id,
+          authorId: myProfile?.id ?? "",
+          authorName: myProfile?.display_name ?? "You",
+          authorHandle: "",
+          authorAvatarUrl: myProfile?.avatarUrl ?? null,
+          isMine: true,
+          kind: "checkin",
+          caption: trimmedCaption,
+          audience: "all_friends",
+          hasMedia: false,
+          createdAt: new Date().toISOString(),
+          reactions: [],
+          responses: [],
+        };
+        setPosts((prev) => [
+          createdPost,
+          ...prev.filter((p) => p.id !== createdPost.id),
+        ]);
+      } else {
+        await loadFeed();
+      }
     } catch {
       setPublishError("Network error while publishing.");
     } finally {
@@ -464,9 +618,6 @@ export default function FeedPage() {
   }
 
   async function handleDeletePost(postId: string) {
-    const confirmed = window.confirm("Delete this post?");
-    if (!confirmed) return;
-
     setFeedError(null);
     setDeletingPostId(postId);
     try {
@@ -477,6 +628,7 @@ export default function FeedPage() {
           setCurrentIndex((idx) => Math.min(idx, next.length));
           return next;
         });
+        setConfirmDeletePostId(null);
       } else {
         const data = (await res.json().catch(() => ({}))) as { error?: string };
         setFeedError(data.error || "Could not delete post.");
@@ -528,7 +680,21 @@ export default function FeedPage() {
         )
       );
     } else {
-      void loadFeed();
+      const data = (await res.json().catch(() => ({}))) as { id?: string };
+      if (data.id) {
+        setPosts((prev) =>
+          prev.map((p) =>
+            p.id === postId
+              ? {
+                  ...p,
+                  responses: p.responses.map((r) =>
+                    r.id === optimisticId ? { ...r, id: data.id! } : r
+                  ),
+                }
+              : p
+          )
+        );
+      }
     }
   }
 
@@ -587,12 +753,7 @@ export default function FeedPage() {
   }
 
   if (loading) {
-    return (
-      <div className="flex-1 flex items-center justify-center py-20 text-xs text-muted gap-2">
-        <Loader2 className="w-4 h-4 animate-spin text-grid-blue" />
-        Loading...
-      </div>
-    );
+    return <FeedSkeleton />;
   }
 
   if (!authenticated) {
@@ -607,6 +768,47 @@ export default function FeedPage() {
   const isHighlightCard = activePost
     ? isMilestoneOrHighlight(activePost.caption)
     : false;
+  const totalRecentCount = reviewingSeen
+    ? posts.length
+    : seenRecentCount + posts.length;
+  const isAllCaughtUpEmpty = !reviewingSeen && posts.length === 0 && seenRecentCount > 0;
+
+  function handleMarkAllSeen() {
+    playHabitPop();
+    const allIds = posts.map((p) => p.id);
+    for (const id of allIds) {
+      sessionSeenIdsRef.current.add(id);
+    }
+    recordPostsSeen(myProfile?.id, allIds, {
+      seenBefore: posts[0]?.createdAt ?? new Date().toISOString(),
+      immediate: true,
+    });
+    if (pinPostId) {
+      router.replace("/", { scroll: false });
+    }
+    setCurrentIndex(posts.length);
+  }
+
+  async function handleReviewRecent() {
+    playHabitPop();
+    setLoadingRecent(true);
+    try {
+      await loadFeed({ includeSeen: true });
+    } finally {
+      setLoadingRecent(false);
+    }
+  }
+
+  function handleExitReview() {
+    playHabitPop();
+    setReviewingSeen(false);
+    setSeenRecentCount(Math.max(seenRecentCount, posts.length));
+    setPosts([]);
+    setCurrentIndex(0);
+    if (pinPostId) {
+      router.replace("/", { scroll: false });
+    }
+  }
 
   return (
     <div
@@ -637,7 +839,7 @@ export default function FeedPage() {
           </p>
         )}
 
-        {posts.length === 0 ? (
+        {posts.length === 0 && !isAllCaughtUpEmpty ? (
           <div className="my-auto rounded-3xl bg-obsidian text-white bg-dot-grid-dark p-8 text-center space-y-3 border border-white/10">
             <p className="text-lg font-bold tracking-tight">Quiet circle</p>
             <p className="text-xs text-white/60 leading-relaxed max-w-[240px] mx-auto">
@@ -651,8 +853,66 @@ export default function FeedPage() {
               Write first post
             </button>
           </div>
+        ) : isAllCaughtUpEmpty ? (
+          <div className="my-auto rounded-3xl bg-obsidian text-white bg-dot-grid-dark border border-white/10 min-h-[420px] p-8 flex flex-col items-center justify-center text-center space-y-5 shadow-[0_18px_40px_rgba(11,13,17,0.22)]">
+            <div className="w-14 h-14 rounded-2xl bg-grid-blue text-white flex items-center justify-center shadow-[0_0_24px_rgba(37,99,235,0.45)]">
+              <CheckCircle2 className="w-7 h-7" />
+            </div>
+            <div className="space-y-1.5">
+              <h2 className="text-xl font-bold tracking-tight">
+                All caught up
+              </h2>
+              <p className="text-xs text-white/60 max-w-[230px] mx-auto leading-relaxed">
+                No new updates from your circle since your last check-in.
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={loadingRecent}
+              onClick={() => void handleReviewRecent()}
+              className="inline-flex items-center gap-1.5 rounded-full bg-white/10 hover:bg-white/15 border border-white/15 px-4 py-2 text-xs font-semibold text-white transition disabled:opacity-50"
+            >
+              {loadingRecent ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <RotateCcw className="w-3.5 h-3.5" />
+              )}
+              Review recent ({totalRecentCount})
+            </button>
+          </div>
         ) : (
-          <div className="relative flex-1 flex flex-col justify-center">
+          <div className="relative flex-1 flex flex-col justify-center gap-2.5">
+            {!isCaughtUpCard && posts.length > 0 && (
+              <div className="flex items-center justify-between px-1">
+                <span className="inline-flex items-center gap-1.5 font-mono text-[11px] font-semibold text-muted">
+                  <span className="w-1.5 h-1.5 rounded-full bg-grid-blue" />
+                  {reviewingSeen ? "RECENT" : "UNSEEN"} · {currentIndex + 1} /{" "}
+                  {posts.length}
+                </span>
+
+                {reviewingSeen ? (
+                  <button
+                    type="button"
+                    onClick={handleExitReview}
+                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-grid-blue hover:underline"
+                  >
+                    <CheckCheck className="w-3.5 h-3.5" />
+                    Done reviewing
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={handleMarkAllSeen}
+                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-muted hover:text-grid-blue transition"
+                  >
+                    <CheckCheck className="w-3.5 h-3.5" />
+                    {posts.length > 1 ? "Mark all seen" : "Dismiss"}
+                  </button>
+                )}
+              </div>
+            )}
+
+            <div className="relative">
             {hasCardBehind && (
               <div
                 ref={backCardRef}
@@ -679,18 +939,34 @@ export default function FeedPage() {
                       All caught up
                     </h2>
                     <p className="text-xs text-white/55 font-mono">
-                      {posts.length} {posts.length === 1 ? "update" : "updates"}{" "}
-                      viewed
+                      {reviewingSeen
+                        ? `${posts.length} recent ${posts.length === 1 ? "update" : "updates"} reviewed`
+                        : `${posts.length} new ${posts.length === 1 ? "update" : "updates"} viewed`}
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => setCurrentIndex(0)}
-                    className="inline-flex items-center gap-1.5 rounded-full bg-white/10 hover:bg-white/15 border border-white/15 px-4 py-2 text-xs font-semibold text-white transition"
-                  >
-                    <RotateCcw className="w-3.5 h-3.5" />
-                    Back to top
-                  </button>
+                  <div className="flex flex-wrap items-center justify-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setCurrentIndex(0)}
+                      className="inline-flex items-center gap-1.5 rounded-full bg-white/10 hover:bg-white/15 border border-white/15 px-4 py-2 text-xs font-semibold text-white transition"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      {reviewingSeen ? "Back to first" : "Revisit these"}
+                    </button>
+                    {!reviewingSeen && totalRecentCount > posts.length && (
+                      <button
+                        type="button"
+                        disabled={loadingRecent}
+                        onClick={() => void handleReviewRecent()}
+                        className="inline-flex items-center gap-1.5 rounded-full bg-white/6 hover:bg-white/12 border border-white/12 px-4 py-2 text-xs font-medium text-white/80 transition disabled:opacity-50"
+                      >
+                        {loadingRecent && (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        )}
+                        All recent ({totalRecentCount})
+                      </button>
+                    )}
+                  </div>
                 </div>
               ) : (
                 activePost && (
@@ -715,6 +991,7 @@ export default function FeedPage() {
                           <MemberAvatar
                             seed={activePost.authorId}
                             name={activePost.authorName}
+                            handle={activePost.authorHandle}
                             avatarUrl={activePost.authorAvatarUrl}
                             size="sm"
                             className="group-hover:ring-grid-blue transition"
@@ -749,7 +1026,9 @@ export default function FeedPage() {
                           <button
                             type="button"
                             disabled={deletingPostId === activePost.id}
-                            onClick={() => void handleDeletePost(activePost.id)}
+                            onClick={() =>
+                              setConfirmDeletePostId(activePost.id)
+                            }
                             aria-label="Delete post"
                             className={`p-1.5 rounded-lg transition disabled:opacity-40 ${
                               isHighlightCard
@@ -903,10 +1182,11 @@ export default function FeedPage() {
                               void handleReply(activePost.id);
                           }}
                           placeholder="Reply..."
-                          className="flex-1 bg-transparent text-sm placeholder:text-muted focus:outline-none select-text"
+                          className="flex-1 bg-transparent text-base placeholder:text-muted focus:outline-none select-text"
                         />
                         <button
                           type="button"
+                          onMouseDown={(e) => e.preventDefault()}
                           onClick={() => void handleReply(activePost.id)}
                           aria-label="Send reply"
                           className="w-8 h-8 rounded-full bg-grid-blue text-white flex items-center justify-center active:scale-90 transition"
@@ -919,13 +1199,14 @@ export default function FeedPage() {
                 )
               )}
             </div>
+            </div>
           </div>
         )}
       </div>
 
       {/* Floating Post Action Button just above the bottom 3-tab dock */}
       <AnimatePresence>
-        {!composerOpen && (
+        {!composerOpen && !confirmDeletePostId && !inputFocused && (
           <motion.div
             initial={{ opacity: 0, y: 12, scale: 0.94 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
@@ -1010,6 +1291,29 @@ export default function FeedPage() {
           </motion.div>
         )}
       </AnimatePresence>
+      <ConfirmSheet
+        open={Boolean(confirmDeletePostId)}
+        title="Delete this post?"
+        description="This check-in and its comments will be permanently removed from your circle feed and timeline."
+        confirmLabel="Delete post"
+        busy={Boolean(
+          confirmDeletePostId && deletingPostId === confirmDeletePostId
+        )}
+        onCancel={() => setConfirmDeletePostId(null)}
+        onConfirm={() => {
+          if (confirmDeletePostId) {
+            return handleDeletePost(confirmDeletePostId);
+          }
+        }}
+      />
     </div>
+  );
+}
+
+export default function FeedPage() {
+  return (
+    <Suspense fallback={<FeedSkeleton />}>
+      <FeedPageContent />
+    </Suspense>
   );
 }

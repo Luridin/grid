@@ -2,13 +2,14 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { ArrowLeft, ArrowRight, Loader2 } from "lucide-react";
 import { AnimatedGridLogo } from "@/components/GridLogo";
 import { GRID_SPRING } from "@/components/UserIdentity";
 import { clearClientCache } from "@/lib/client-cache";
 import { resetPrewarmFlag } from "@/lib/prefetch";
+import { applyTheme, getStoredTheme } from "@/lib/theme";
 import {
   isAutomatedBrowser,
   isTurnstileEnabled,
@@ -29,6 +30,10 @@ export default function LoginPage() {
   const [loading, setLoading] = useState(false);
 
   const requireTurnstile = isTurnstileEnabled();
+
+  useEffect(() => {
+    applyTheme(getStoredTheme(), { forceDark: true });
+  }, []);
 
   function triggerError(message: string) {
     setError(message);
@@ -76,16 +81,19 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="flex-1 flex flex-col px-5 pt-safe pb-8">
+    <div
+      style={{ colorScheme: "dark" }}
+      className="flex-1 flex flex-col px-5 pt-safe pb-8 bg-[#090b0f] text-[#f4f6fa]"
+    >
       <div className="py-3 flex items-center justify-between">
         <Link
           href="/"
-          className="inline-flex items-center gap-1.5 text-xs font-medium text-muted hover:text-foreground transition"
+          className="inline-flex items-center gap-1.5 text-xs font-medium text-[#8b94a5] hover:text-white transition"
         >
           <ArrowLeft className="w-3.5 h-3.5" />
           Back
         </Link>
-        <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-muted">
+        <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#8b94a5]">
           Members Only
         </span>
       </div>
@@ -96,7 +104,7 @@ export default function LoginPage() {
           initial={{ opacity: 0, y: 14, scale: 0.98 }}
           animate={{ opacity: 1, y: 0, scale: 1 }}
           transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
-          className="relative overflow-hidden rounded-3xl bg-obsidian text-white bg-dot-grid-dark border border-white/10 px-6 pt-7 pb-6 shadow-[0_20px_48px_rgba(11,13,17,0.3)]"
+          className="relative overflow-hidden rounded-3xl bg-[#12151c] text-white bg-dot-grid-dark border border-[#222834] px-6 pt-7 pb-6 shadow-[0_24px_56px_rgba(0,0,0,0.55),inset_0_1px_0_rgba(255,255,255,0.06)]"
         >
           {/* Subtle ambient drifting cobalt orb */}
           <motion.div
@@ -220,7 +228,7 @@ export default function LoginPage() {
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             placeholder="Email address"
-            className="w-full rounded-2xl border border-border bg-surface px-4 py-3.5 text-sm focus:outline-none focus:border-grid-blue focus:ring-2 focus:ring-grid-blue/15 transition"
+            className="w-full rounded-2xl border border-[#222834] bg-[#12151c] text-[#f4f6fa] placeholder:text-[#8b94a5] px-4 py-3.5 text-base focus:outline-none focus:border-[#3b82f6] focus:ring-2 focus:ring-[#3b82f6]/20 transition"
           />
           <input
             type="password"
@@ -229,12 +237,13 @@ export default function LoginPage() {
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             placeholder="Password"
-            className="w-full rounded-2xl border border-border bg-surface px-4 py-3.5 text-sm focus:outline-none focus:border-grid-blue focus:ring-2 focus:ring-grid-blue/15 transition"
+            className="w-full rounded-2xl border border-[#222834] bg-[#12151c] text-[#f4f6fa] placeholder:text-[#8b94a5] px-4 py-3.5 text-base focus:outline-none focus:border-[#3b82f6] focus:ring-2 focus:ring-[#3b82f6]/20 transition"
           />
 
           <TurnstileWidget
             onToken={setTurnstileToken}
             resetSignal={turnstileReset}
+            theme="dark"
           />
 
           <motion.button
@@ -260,7 +269,7 @@ export default function LoginPage() {
               initial={{ opacity: 0, y: -4 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -4 }}
-              className="text-xs text-red-700 bg-red-50 border border-red-200 dark:bg-red-950/40 dark:border-red-900/60 dark:text-red-300 rounded-2xl px-4 py-3"
+              className="text-xs text-red-300 bg-red-950/45 border border-red-900/60 rounded-2xl px-4 py-3"
             >
               {error}
             </motion.p>
@@ -271,10 +280,10 @@ export default function LoginPage() {
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           transition={{ delay: 0.55 }}
-          className="text-center text-xs text-muted pt-1"
+          className="text-center text-xs text-[#8b94a5] pt-1"
         >
           Have an invite code?{" "}
-          <Link href="/" className="font-semibold text-grid-blue hover:underline">
+          <Link href="/" className="font-semibold text-[#60a5fa] hover:underline">
             Join with invite
           </Link>
         </motion.p>

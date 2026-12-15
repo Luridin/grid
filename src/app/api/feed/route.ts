@@ -3,7 +3,11 @@ import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { fetchLiveStreaksMap } from "@/lib/live-streaks";
 import { fetchAvatarsMap } from "@/lib/avatars";
 
-export async function GET() {
+export async function GET(request: Request) {
+  const url = new URL(request.url);
+  const includeSeen = url.searchParams.get("includeSeen") === "1";
+  const pinPostId = url.searchParams.get("post")?.trim() || null;
+
   const supabase = await createServerSupabaseClient();
   const {
     data: { user },
@@ -72,17 +76,60 @@ export async function GET() {
     }
   }
 
-  // Fetch live streaks, avatars, and grouped reactions in parallel (graceful fallback if migrations 005/006 aren't applied yet)
-  const [streakMap, avatarMap, reactionsResult] = await Promise.all([
-    fetchLiveStreaksMap(supabase, streakUserIds),
-    fetchAvatarsMap(supabase, streakUserIds),
-    postIds.length > 0
-      ? supabase
-          .from("post_reactions")
-          .select("post_id, user_id, emoji")
-          .in("post_id", postIds)
-      : Promise.resolve({ data: [] }),
-  ]);
+  // Fetch live streaks, avatars, reactions, and seen views in parallel
+  // (graceful fallback if migrations 005/006/008 aren't applied yet)
+  const [streakMap, avatarMap, reactionsResult, viewsResult] =
+    await Promise.all([
+      fetchLiveStreaksMap(supabase, streakUserIds),
+      fetchAvatarsMap(supabase, streakUserIds),
+      postIds.length > 0
+        ? supabase
+            .from("post_reactions")
+            .select("post_id, user_id, emoji")
+            .in("post_id", postIds)
+        : Promise.resolve({ data: [], error: null }),
+      postIds.length > 0
+        ? supabase
+            .from("post_views")
+            .select("post_id")
+            .eq("user_id", user.id)
+            .in("post_id", postIds)
+        : Promise.resolve({ data: [], error: null }),
+    ]);
+
+  const viewedPostIds = new Set<string>();
+  for (const row of viewsResult.data ?? []) {
+    if (typeof row.post_id === "string") {
+      viewedPostIds.add(row.post_id);
+    }
+  }
+
+  const meta = (user.user_metadata ?? {}) as Record<string, unknown>;
+  const seenBeforeRaw =
+    typeof meta.feed_seen_before === "string" ? meta.feed_seen_before : null;
+  const seenBeforeMs = seenBeforeRaw ? Date.parse(seenBeforeRaw) : 0;
+  const validSeenBeforeMs =
+    Number.isFinite(seenBeforeMs) && seenBeforeMs > 0 ? seenBeforeMs : 0;
+
+  const seenPrefixes = new Set<string>(
+    Array.isArray(meta.feed_seen_p)
+      ? meta.feed_seen_p
+          .filter((p): p is string => typeof p === "string" && p.length === 8)
+          .map((p) => p.toLowerCase())
+      : []
+  );
+
+  function isPostSeen(postId: string, createdAt: string): boolean {
+    if (viewedPostIds.has(postId)) return true;
+    if (seenPrefixes.has(postId.slice(0, 8).toLowerCase())) return true;
+    if (validSeenBeforeMs > 0) {
+      const postMs = Date.parse(createdAt);
+      if (Number.isFinite(postMs) && postMs <= validSeenBeforeMs) {
+        return true;
+      }
+    }
+    return false;
+  }
 
   const reactionsByPost = new Map<
     string,
@@ -99,7 +146,7 @@ export async function GET() {
 
   const liveStreaks = Object.fromEntries(streakMap.entries());
 
-  const posts = (rawPosts ?? []).map((post) => {
+  const allPosts = (rawPosts ?? []).map((post) => {
     const authorRecord = Array.isArray(post.author)
       ? post.author[0]
       : post.author;
@@ -150,10 +197,24 @@ export async function GET() {
       audience: post.audience as "all_friends" | "close_circle",
       hasMedia: Boolean(post.media_path),
       createdAt: post.created_at,
+      seen: isPostSeen(post.id, post.created_at),
       reactions,
       responses,
     };
   });
+
+  const unseenPosts = allPosts.filter((p) => !p.seen);
+  const seenRecentCount = allPosts.length - unseenPosts.length;
+
+  let posts = includeSeen ? allPosts : unseenPosts;
+
+  // If deep-linked from a notification (`/?post=<id>`), place that post at the front even if previously seen
+  if (pinPostId) {
+    const target = allPosts.find((p) => p.id === pinPostId);
+    if (target) {
+      posts = [target, ...posts.filter((p) => p.id !== pinPostId)];
+    }
+  }
 
   return NextResponse.json(
     {
@@ -162,6 +223,8 @@ export async function GET() {
         ? { ...profile, avatarUrl: avatarMap.get(user.id) ?? null }
         : null,
       friendCount: friendCount ?? 0,
+      seenRecentCount,
+      showingSeen: includeSeen,
       liveStreaks,
       posts,
     },
