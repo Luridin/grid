@@ -15,6 +15,7 @@ import {
   TicketPlus,
   Users,
 } from "lucide-react";
+import { buildInviteUrl } from "@/lib/app-url";
 
 type CircleSummary = {
   circleId: string;
@@ -131,7 +132,10 @@ export default function FounderMetricsPage() {
   }, []);
 
   async function copyWaitlistInvite(reqId: string, code: string) {
-    const url = `${window.location.origin}/invite/${code}`;
+    const url = buildInviteUrl(
+      code,
+      typeof window !== "undefined" ? window.location.origin : null
+    );
     try {
       await navigator.clipboard.writeText(url);
     } catch {
@@ -257,7 +261,10 @@ export default function FounderMetricsPage() {
 
   async function copyInviteUrl() {
     if (!mintedCode) return;
-    const url = `${window.location.origin}/invite/${mintedCode}`;
+    const url = buildInviteUrl(
+      mintedCode,
+      typeof window !== "undefined" ? window.location.origin : null
+    );
     try {
       await navigator.clipboard.writeText(url);
     } finally {
@@ -387,12 +394,14 @@ export default function FounderMetricsPage() {
                     .map((req) => {
                       const isBusy = busyId === req.id;
                       const isCopied = copiedWaitlistId === req.id;
-                      const inviteUrl =
-                        req.invite_code && typeof window !== "undefined"
-                          ? `${window.location.origin}/invite/${req.invite_code}`
-                          : req.invite_code
-                            ? `/invite/${req.invite_code}`
-                            : null;
+                      const inviteUrl = req.invite_code
+                        ? buildInviteUrl(
+                            req.invite_code,
+                            typeof window !== "undefined"
+                              ? window.location.origin
+                              : null
+                          )
+                        : null;
 
                       return (
                         <div

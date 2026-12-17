@@ -8,6 +8,7 @@ import { ArrowRight } from "lucide-react";
 import { AnimatedGridLogo } from "@/components/GridLogo";
 import { GRID_SPRING } from "@/components/UserIdentity";
 import { applyTheme, getStoredTheme } from "@/lib/theme";
+import { extractInviteCode } from "@/lib/app-url";
 
 export function AuthGate() {
   const router = useRouter();
@@ -22,7 +23,7 @@ export function AuthGate() {
 
   function handleInviteSubmit(e: React.FormEvent) {
     e.preventDefault();
-    const cleaned = inviteCode.trim();
+    const cleaned = extractInviteCode(inviteCode);
     if (!cleaned) return;
     router.push(`/invite/${encodeURIComponent(cleaned)}`);
   }

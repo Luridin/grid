@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 import { isEmailConfigured, sendClubPassEmail } from "@/lib/email";
+import { buildInviteUrl } from "@/lib/app-url";
 
 function isFounderEmail(email: string | undefined): boolean {
   const configured = process.env.FOUNDER_EMAIL?.trim().toLowerCase();
@@ -62,9 +63,7 @@ export async function GET() {
 }
 
 function getInviteUrl(request: Request, code: string): string {
-  const configured = process.env.NEXT_PUBLIC_APP_URL?.trim().replace(/\/$/, "");
-  const base = configured || new URL(request.url).origin;
-  return `${base}/invite/${encodeURIComponent(code)}`;
+  return buildInviteUrl(code, new URL(request.url).origin);
 }
 
 /**

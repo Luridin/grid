@@ -26,6 +26,7 @@ import {
   readPersistedCache,
   setCached,
 } from "@/lib/client-cache";
+import { buildInviteUrl, formatInviteDisplayUrl } from "@/lib/app-url";
 import type { LiveStreakBadgeData } from "@/lib/live-streaks";
 
 type InviteRow = {
@@ -203,9 +204,9 @@ export default function CirclePage() {
   }
 
   async function copyLink(code: string) {
-    const origin =
-      typeof window !== "undefined" ? window.location.origin : "";
-    const url = `${origin}/invite/${code}`;
+    const runtimeOrigin =
+      typeof window !== "undefined" ? window.location.origin : null;
+    const url = buildInviteUrl(code, runtimeOrigin);
     try {
       await navigator.clipboard.writeText(url);
     } finally {
@@ -323,9 +324,14 @@ export default function CirclePage() {
                   key={inv.id}
                   className="flex items-center justify-between gap-2 bg-white/8 border border-white/10 rounded-xl px-3 py-2"
                 >
-                  <span className="font-mono text-xs text-white/90 truncate">
-                    {inv.code}
-                  </span>
+                  <div className="min-w-0">
+                    <span className="font-mono text-xs text-white/90 truncate block">
+                      {inv.code}
+                    </span>
+                    <span className="font-mono text-[10px] text-white/50 truncate block">
+                      {formatInviteDisplayUrl(inv.code)}
+                    </span>
+                  </div>
                   <div className="flex items-center gap-1.5 shrink-0">
                     <button
                       type="button"
