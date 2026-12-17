@@ -6,6 +6,7 @@ import {
   type LiveStreakBadgeData,
 } from "@/lib/live-streaks";
 import { fetchAvatarsMap } from "@/lib/avatars";
+import { isFounderEmail } from "@/lib/founder";
 
 type ConnectionRow = {
   id: string;
@@ -216,10 +217,13 @@ export async function GET() {
     };
   });
 
+  const unlimitedInvites = isFounderEmail(user.email);
+
   return NextResponse.json(
     {
       authenticated: true,
       freeInvitesRemaining: profile?.free_invites_remaining ?? 0,
+      unlimitedInvites,
       invites: invites ?? [],
       friends,
       pendingIntroductions,

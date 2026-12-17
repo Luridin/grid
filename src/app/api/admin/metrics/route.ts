@@ -1,12 +1,7 @@
 import { NextResponse } from "next/server";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
-
-function isFounderEmail(email: string | undefined): boolean {
-  const configured = process.env.FOUNDER_EMAIL?.trim().toLowerCase();
-  if (!configured || !email) return false;
-  return email.trim().toLowerCase() === configured;
-}
+import { isFounderEmail } from "@/lib/founder";
 
 type CircleSummary = {
   circleId: string;

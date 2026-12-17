@@ -60,6 +60,7 @@ type PendingIntro = {
 type CirclePayload = {
   authenticated: boolean;
   freeInvitesRemaining?: number;
+  unlimitedInvites?: boolean;
   invites?: InviteRow[];
   friends?: FriendRow[];
   pendingIntroductions?: PendingIntro[];
@@ -76,6 +77,9 @@ export default function CirclePage() {
   );
   const [remainingInvites, setRemainingInvites] = useState(
     cached?.freeInvitesRemaining ?? 50
+  );
+  const [unlimitedInvites, setUnlimitedInvites] = useState(
+    Boolean(cached?.unlimitedInvites)
   );
   const [invites, setInvites] = useState<InviteRow[]>(cached?.invites ?? []);
   const [friends, setFriends] = useState<FriendRow[]>(cached?.friends ?? []);
@@ -100,6 +104,7 @@ export default function CirclePage() {
       if (persisted?.authenticated) {
         setAuthenticated(true);
         setRemainingInvites(persisted.freeInvitesRemaining ?? 0);
+        setUnlimitedInvites(Boolean(persisted.unlimitedInvites));
         setInvites(persisted.invites ?? []);
         setFriends(persisted.friends ?? []);
         setPendingIntros(persisted.pendingIntroductions ?? []);
@@ -119,6 +124,7 @@ export default function CirclePage() {
       setCached("circle", data);
       setAuthenticated(true);
       setRemainingInvites(data.freeInvitesRemaining ?? 0);
+      setUnlimitedInvites(Boolean(data.unlimitedInvites));
       setInvites(data.invites ?? []);
       setFriends(data.friends ?? []);
       setPendingIntros(data.pendingIntroductions ?? []);
@@ -283,10 +289,10 @@ export default function CirclePage() {
               </p>
               <div className="flex items-baseline gap-2 mt-1">
                 <span className="text-4xl font-bold font-mono tracking-[-0.04em] leading-none">
-                  {remainingInvites}
+                  {unlimitedInvites ? "∞" : remainingInvites}
                 </span>
                 <span className="text-xs text-white/55 font-mono">
-                  / 50 left
+                  {unlimitedInvites ? "Unlimited · Founder" : "/ 50 left"}
                 </span>
               </div>
             </div>
@@ -300,7 +306,9 @@ export default function CirclePage() {
           <button
             type="button"
             onClick={() => void createInvite()}
-            disabled={creatingInvite || remainingInvites <= 0}
+            disabled={
+              creatingInvite || (!unlimitedInvites && remainingInvites <= 0)
+            }
             className="duo-btn-blue w-full py-2.5 text-xs inline-flex items-center justify-center gap-1.5 disabled:opacity-40"
           >
             {creatingInvite ? (

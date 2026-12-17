@@ -3,12 +3,7 @@ import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 import { isEmailConfigured, sendClubPassEmail } from "@/lib/email";
 import { buildInviteUrl } from "@/lib/app-url";
-
-function isFounderEmail(email: string | undefined): boolean {
-  const configured = process.env.FOUNDER_EMAIL?.trim().toLowerCase();
-  if (!configured || !email) return false;
-  return email.trim().toLowerCase() === configured;
-}
+import { isFounderEmail } from "@/lib/founder";
 
 async function requireFounder() {
   const supabase = await createServerSupabaseClient();
