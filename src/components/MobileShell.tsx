@@ -35,7 +35,7 @@ const NAV_ITEMS = [
   { href: "/account", label: "Profile", Icon: AccountNavIcon },
 ] as const;
 
-const HIDE_NAV_PREFIXES = ["/invite", "/login"];
+const HIDE_NAV_PREFIXES = ["/invite", "/login", "/privacy"];
 
 const DOCK_SPRING = {
   type: "spring" as const,
